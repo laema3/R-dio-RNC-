@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #15803d;
+  --brand-primary-dark: #166534;
+  --brand-secondary: #d97706;
+  --brand-surface: #f0fdf4;
+  --brand-border: #bbf7d0;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-body);
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Custom subtle audio bar animation strictly for live playback */
+@keyframes eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bar 0.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.eq-bar-2 {
+  animation-delay: 0.2s;
+  animation-duration: 0.72s;
+}
+
+.eq-bar-3 {
+  animation-delay: 0.4s;
+  animation-duration: 1.05s;
+}
+
+.eq-bar-4 {
+  animation-delay: 0.15s;
+  animation-duration: 0.85s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .eq-bar {
+    animation: none;
+    transform: scaleY(0.75);
+  }
+}

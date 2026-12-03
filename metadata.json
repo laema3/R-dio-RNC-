@@ -1,0 +1,6 @@
+{
+  "name": "Rádio RNC Uberaba",
+  "description": "Portal oficial e painel administrativo da Rádio RNC Uberaba — música 24 horas, programação sertaneja e agro, agendamento online, blog e gestão completa de publicidade.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
