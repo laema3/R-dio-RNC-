@@ -127,7 +127,7 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
   return (
     <header className="sticky top-0 z-40 w-full overflow-x-clip bg-white/95 backdrop-blur-md border-b border-slate-200">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Zone 1: Brand wordmark + Configurable Top Buttons without clipping or scrollbars */}
+        {/* Zone 1: Brand wordmark */}
         <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 xl:flex-initial">
           <a
             href="#inicio"
@@ -135,42 +135,42 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
           >
             <BrandMark />
           </a>
-
-          {activeTopButtons.length > 0 && (
-            <div className="hidden xl:flex items-center gap-2 shrink-0">
-              {activeTopButtons.map((btn) => renderTopActionButton(btn))}
-            </div>
-          )}
         </div>
 
-        {/* Zone 2: Clean single-line navigation links */}
-        <nav
-          aria-label="Navegação principal"
-          className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium text-slate-600 shrink-0"
-        >
-          {navLinks.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className="hover:text-slate-950 transition-colors duration-150 whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-900"
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
+        {/* Zone 2: Configurable Top Action Buttons (Visible on mobile & desktop) */}
+        {activeTopButtons.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0 overflow-x-auto py-1 max-w-[52vw] sm:max-w-none no-scrollbar">
+            {activeTopButtons.map((btn) => renderTopActionButton(btn))}
+          </div>
+        )}
 
-        {/* Zone 3: Single primary action */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {/* Zone 3: Navigation links (desktop) + Mobile menu drawer toggle */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <nav
+            aria-label="Navegação principal"
+            className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium text-slate-600 shrink-0"
+          >
+            {navLinks.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="hover:text-slate-950 transition-colors duration-150 whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-900"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white rounded-lg transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex px-4 py-2 text-sm font-semibold text-white rounded-lg transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
             style={{ backgroundColor: 'var(--brand-primary)' }}
           >
             Painel Admin
           </button>
 
-          {(navLinks.length > 0 || activeTopButtons.length > 0) && (
+          {navLinks.length > 0 && (
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
@@ -185,14 +185,6 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
 
       {mobileOpen && (
         <div className="xl:hidden bg-white border-t border-slate-200 px-3 sm:px-6 py-4 space-y-4 max-h-[calc(100dvh-5rem)] overflow-y-auto">
-          {activeTopButtons.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
-              {activeTopButtons.map((btn) =>
-                renderTopActionButton(btn, () => setMobileOpen(false))
-              )}
-            </div>
-          )}
-
           {navLinks.length > 0 && (
             <nav className="md:hidden flex flex-col gap-1">
               {navLinks.map((item) => (
