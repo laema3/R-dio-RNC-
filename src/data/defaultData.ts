@@ -446,20 +446,12 @@ Todos os dias, ao meio-dia, o Jornal do Agro Uberaba traz a atualização comple
       order: 1,
     },
     {
-      id: 'tb-2',
-      label: 'LIVE AO VIVO (SEG À SEX 12H)',
-      url: 'https://youtube.com/@radiorncuberaba',
-      variant: 'live-badge',
-      active: true,
-      order: 2,
-    },
-    {
       id: 'tb-3',
       label: 'MANDE O SEU WHATSAPP AGORA',
       url: 'https://wa.me/553433327000?text=Olá%20Rádio%20RNC%20Uberaba!%20Quero%20fazer%20um%20pedido%20musical.',
       variant: 'green-whatsapp',
       active: true,
-      order: 3,
+      order: 2,
     },
   ],
   footerLinks: [

@@ -218,7 +218,6 @@ export function AdminTopButtons() {
                 className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900"
               >
                 <option value="green-whatsapp">Verde WhatsApp (Mande seu WhatsApp Agora)</option>
-                <option value="live-badge">Live Ao Vivo (Segunda a Sexta 12h)</option>
                 <option value="playstore">Play Store (Baixar Aplicativo)</option>
                 <option value="outline">Contorno Neutro</option>
               </select>

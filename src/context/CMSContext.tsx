@@ -201,7 +201,7 @@ function sanitizeChannelPayload(ch: RadioChannel) {
 }
 
 function sanitizeTopButtonPayload(btn: TopHeaderButton) {
-  const variant = ['green-whatsapp', 'live-badge', 'playstore', 'outline'].includes(btn.variant)
+  const variant = ['green-whatsapp', 'playstore', 'outline'].includes(btn.variant)
     ? btn.variant
     : 'outline';
   return {

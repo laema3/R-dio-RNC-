@@ -104,7 +104,7 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
   ];
 
   const activeTopButtons = [...state.topButtons]
-    .filter((b) => b.active)
+    .filter((b) => b.active && !b.label.toLowerCase().includes('live'))
     .sort((a, b) => a.order - b.order);
 
   return (

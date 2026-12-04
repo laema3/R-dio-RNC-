@@ -2,7 +2,7 @@ export interface TopHeaderButton {
   id: string;
   label: string;
   url: string;
-  variant: 'green-whatsapp' | 'live-badge' | 'playstore' | 'outline';
+  variant: 'green-whatsapp' | 'playstore' | 'outline';
   active: boolean;
   order: number;
 }
