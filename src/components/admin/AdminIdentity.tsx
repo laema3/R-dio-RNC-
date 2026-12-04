@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Trash2, Upload } from 'lucide-react';
 import { useCMS } from '../../context/CMSContext';
 import { readFileAsDataUrl } from '../../utils/helpers';
@@ -12,6 +12,14 @@ export function AdminIdentity() {
   const [form, setForm] = useState(state.settings);
   const [radioStreamUrl, setRadioStreamUrl] = useState(activeChannel?.streamUrl ?? '');
   const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    setForm(state.settings);
+  }, [state.settings]);
+
+  useEffect(() => {
+    setRadioStreamUrl(activeChannel?.streamUrl ?? '');
+  }, [activeChannel?.id, activeChannel?.streamUrl]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

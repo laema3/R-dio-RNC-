@@ -68,10 +68,14 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
     authUser,
     isCloudAdmin,
     isSyncingCloud,
+    lastSyncedAt,
     cloudError,
     signInWithGoogleAdmin,
     signOutAdmin,
+    publishCurrentStateToCloud,
   } = useCMS();
+
+  const [publishSuccess, setPublishSuccess] = useState(false);
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
@@ -377,22 +381,22 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
           {/* Cloud Database Synchronization Bar */}
           {!isCloudAdmin ? (
-            <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                   <CloudOff className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="font-display font-semibold text-sm text-slate-900">
-                    Conecte sua conta Google para salvar alterações na nuvem
+                  <p className="font-display font-semibold text-sm text-amber-950">
+                    Atenção: Modo Local — ainda não está salvando no banco de dados
                   </p>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Sem login Google, as edições ficam apenas neste navegador. Conecte sua conta de
-                    administrador para sincronizar cores, banners, links e notícias em todos os
-                    computadores e celulares.
+                  <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+                    Para que suas alterações (cores, logomarca, banners, links e rádio) apareçam na
+                    Vercel e em outros computadores, clique em <strong>Conectar com Google</strong>{' '}
+                    usando sua conta de administrador.
                   </p>
                   {cloudError && (
-                    <p className="text-xs font-medium text-red-600 mt-1.5">{cloudError}</p>
+                    <p className="text-xs font-semibold text-red-700 mt-1.5">{cloudError}</p>
                   )}
                 </div>
               </div>
@@ -407,15 +411,45 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
               </button>
             </div>
           ) : (
-            <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-900">
+            <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950">
               <div className="flex items-center gap-2 min-w-0">
                 <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span className="truncate">
-                  Banco de dados na nuvem ativo ({authUser?.email})
-                  {isSyncingCloud ? ' · Salvando...' : ' · Sincronizado para todos os dispositivos'}
-                </span>
+                <div className="min-w-0">
+                  <span className="font-semibold">
+                    Banco de dados conectado ({authUser?.email})
+                  </span>
+                  <span className="text-emerald-800">
+                    {isSyncingCloud
+                      ? ' · Salvando alterações na nuvem...'
+                      : lastSyncedAt
+                      ? ` · Último envio às ${lastSyncedAt}`
+                      : ' · Sincronização automática ativa'}
+                  </span>
+                  {publishSuccess && (
+                    <p className="text-emerald-700 font-semibold mt-0.5">
+                      Tudo publicado no banco de dados! Atualize a página na Vercel para ver.
+                    </p>
+                  )}
+                  {cloudError && <p className="text-red-700 font-semibold mt-0.5">{cloudError}</p>}
+                </div>
               </div>
-              {cloudError && <span className="text-red-700 font-medium">{cloudError}</span>}
+              <button
+                type="button"
+                disabled={isSyncingCloud}
+                onClick={async () => {
+                  setPublishSuccess(false);
+                  const ok = await publishCurrentStateToCloud();
+                  if (ok) {
+                    setPublishSuccess(true);
+                    window.setTimeout(() => setPublishSuccess(false), 5000);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-90 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                {isSyncingCloud ? 'Publicando...' : 'Publicar Tudo na Nuvem'}
+              </button>
             </div>
           )}
 

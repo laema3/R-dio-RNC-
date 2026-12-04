@@ -24,54 +24,75 @@ export function formatDateBR(isoDate: string): string {
 }
 
 /**
+ * Compresses a base64 image Data URL via Canvas if it exceeds maxChars,
+ * preserving transparency for PNG/WebP when possible or falling back to JPEG
+ * so Firestore documents stay safely under the 350,000-char blueprint limit.
+ */
+export function compressDataUrlIfNeeded(
+  url: string,
+  maxChars = 260000
+): Promise<string> {
+  if (!url || !url.startsWith('data:image/') || url.length <= maxChars) {
+    return Promise.resolve(url);
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let maxDim = 1000;
+      const tryEncode = (dim: number, quality: number, mime: string): string => {
+        let width = img.width;
+        let height = img.height;
+        if (width > dim || height > dim) {
+          const ratio = Math.min(dim / width, dim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        if (mime === 'image/jpeg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        return canvas.toDataURL(mime, quality);
+      };
+
+      // Try WebP first (supports transparency + great compression), then JPEG
+      let result = tryEncode(maxDim, 0.8, 'image/webp');
+      if (!result || result.length > maxChars) {
+        result = tryEncode(maxDim, 0.78, 'image/jpeg');
+      }
+      let quality = 0.65;
+      while (result && result.length > maxChars && maxDim >= 360) {
+        maxDim = Math.round(maxDim * 0.75);
+        result = tryEncode(maxDim, quality, 'image/jpeg');
+        quality = Math.max(0.4, quality - 0.1);
+      }
+      resolve(result && result.length <= 340000 ? result : '');
+    };
+    img.onerror = () => resolve('');
+    img.src = url;
+  });
+}
+
+/**
  * Reads an image file and compresses it if needed so the resulting Data URL
  * stays safely within the Firestore blueprint limit (350,000 chars).
  */
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result !== 'string') {
         reject(new Error('Falha ao ler arquivo de imagem.'));
         return;
       }
-      const rawDataUrl = reader.result;
-      if (rawDataUrl.length <= 280000) {
-        resolve(rawDataUrl);
-        return;
-      }
-
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 1200;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(rawDataUrl.slice(0, 340000));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-
-        let quality = 0.78;
-        let compressed = canvas.toDataURL('image/jpeg', quality);
-        while (compressed.length > 320000 && quality > 0.35) {
-          quality -= 0.12;
-          compressed = canvas.toDataURL('image/jpeg', quality);
-        }
-        resolve(compressed);
-      };
-      img.onerror = () => resolve(rawDataUrl.slice(0, 340000));
-      img.src = rawDataUrl;
+      const compressed = await compressDataUrlIfNeeded(reader.result, 260000);
+      resolve(compressed);
     };
     reader.onerror = () => reject(new Error('Erro ao processar imagem.'));
     reader.readAsDataURL(file);

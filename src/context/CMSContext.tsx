@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -30,7 +31,7 @@ import {
 } from '../types';
 import { TopHeaderButton, FooterSocialLink } from '../types/customButtons';
 import { DEFAULT_CMS_STATE } from '../data/defaultData';
-import { generateId } from '../utils/helpers';
+import { compressDataUrlIfNeeded, generateId } from '../utils/helpers';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -58,6 +59,7 @@ interface CMSContextValue {
   isCloudAdmin: boolean;
   cloudConnected: boolean;
   isSyncingCloud: boolean;
+  lastSyncedAt: string | null;
   cloudError: string | null;
   signInWithGoogleAdmin: () => Promise<boolean>;
   signOutAdmin: () => Promise<void>;
@@ -122,6 +124,12 @@ const clipNonEmpty = (val: unknown, max: number, fallback: string): string => {
   return s.slice(0, max);
 };
 
+const clipColor = (val: unknown, fallback: string): string => {
+  const s = typeof val === 'string' ? val.trim() : '';
+  if (s.length >= 4 && s.length <= 20) return s;
+  return fallback;
+};
+
 const sanitizeId = (val: unknown, fallback: string): string => {
   const raw = typeof val === 'string' ? val.replace(/[^a-zA-Z0-9_-]/g, '') : '';
   return (raw.length > 0 ? raw : fallback).slice(0, 128);
@@ -139,7 +147,7 @@ function sanitizeSiteConfigPayload(state: RadioCMSState) {
     settings: {
       name: clipNonEmpty(s.name, 120, 'Rádio RNC Uberaba'),
       slogan: clip(s.slogan, 260),
-      logoUrl: clip(s.logoUrl, 350000),
+      logoUrl: clip(s.logoUrl, 340000),
       address: clip(s.address, 200),
       neighborhood: clip(s.neighborhood, 100),
       cityState: clip(s.cityState, 100),
@@ -155,11 +163,11 @@ function sanitizeSiteConfigPayload(state: RadioCMSState) {
       id: sanitizeId(p.id, 'agro-emerald'),
       name: clipNonEmpty(p.name, 80, 'Personalizada'),
       description: clip(p.description, 200),
-      primary: clipNonEmpty(p.primary, 20, '#15803d'),
-      primaryDark: clipNonEmpty(p.primaryDark, 20, '#166534'),
-      secondary: clipNonEmpty(p.secondary, 20, '#d97706'),
-      surface: clipNonEmpty(p.surface, 20, '#f0fdf4'),
-      border: clipNonEmpty(p.border, 20, '#bbf7d0'),
+      primary: clipColor(p.primary, '#15803d'),
+      primaryDark: clipColor(p.primaryDark, '#166534'),
+      secondary: clipColor(p.secondary, '#d97706'),
+      surface: clipColor(p.surface, '#f0fdf4'),
+      border: clipColor(p.border, '#bbf7d0'),
     },
     modules: {
       identity: Boolean(m.identity),
@@ -244,7 +252,7 @@ function sanitizeHeroSlidePayload(slide: HeroSlide) {
     subtitle: clip(slide.subtitle, 400),
     ctaLabel: clip(slide.ctaLabel, 60),
     ctaAction,
-    imageUrl: clip(slide.imageUrl, 350000),
+    imageUrl: clip(slide.imageUrl, 340000),
     active: Boolean(slide.active),
     order: Math.max(0, Math.min(1000, Number(slide.order) || 0)),
     updatedAt: serverTimestamp(),
@@ -265,7 +273,7 @@ function sanitizeAdBannerPayload(ad: AdBanner) {
     headline: clipNonEmpty(ad.headline, 180, 'Oferta Especial'),
     description: clip(ad.description, 500),
     placement,
-    imageUrl: clip(ad.imageUrl, 350000),
+    imageUrl: clip(ad.imageUrl, 340000),
     targetUrl: clip(ad.targetUrl, 600),
     whatsapp: clip(ad.whatsapp, 40),
     startDate: clip(ad.startDate, 20),
@@ -286,7 +294,7 @@ function sanitizeBlogPostPayload(post: BlogPost) {
     readTime: clip(post.readTime, 40),
     excerpt: clip(post.excerpt, 500),
     content: clip(post.content, 20000),
-    imageUrl: clip(post.imageUrl, 350000),
+    imageUrl: clip(post.imageUrl, 340000),
     featured: Boolean(post.featured),
     published: Boolean(post.published),
     updatedAt: serverTimestamp(),
@@ -305,7 +313,7 @@ function sanitizeServicePayload(srv: ScheduleService) {
 
 function sanitizeBookingCreatePayload(booking: Booking) {
   return {
-    clientName: clipNonEmpty(booking.clientName, 120, 'Visitante'),
+    clientName: clipNonEmpty(booking.clientName, 120, 'Visitante').padEnd(2, ' '),
     phone: clipNonEmpty(booking.phone, 40, '(34) 00000-0000'),
     email: clipNonEmpty(booking.email, 160, 'contato@radiorncuberaba.com.br'),
     company: clip(booking.company, 120),
@@ -333,6 +341,10 @@ function formatFirestoreTimestamp(val: unknown): string {
   return new Date().toISOString().slice(0, 16).replace('T', ' ');
 }
 
+function formatTimeNow(): string {
+  return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
 function loadInitialState(): RadioCMSState {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -358,6 +370,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
   const [isCloudAdmin, setIsCloudAdmin] = useState(false);
   const [cloudConnected, setCloudConnected] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   const stateRef = useRef<RadioCMSState>(state);
@@ -402,12 +415,14 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
       if (!user || !user.emailVerified) {
+        isCloudAdminRef.current = false;
         setIsCloudAdmin(false);
         setAuthReady(true);
         return;
       }
 
       if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        isCloudAdminRef.current = true;
         setIsCloudAdmin(true);
         setAuthReady(true);
         return;
@@ -415,9 +430,12 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-        setIsCloudAdmin(adminDoc.exists());
+        const ok = adminDoc.exists();
+        isCloudAdminRef.current = ok;
+        setIsCloudAdmin(ok);
       } catch (error) {
         logFirestoreError(error, OperationType.GET, `admins/${user.uid}`);
+        isCloudAdminRef.current = false;
         setIsCloudAdmin(false);
       } finally {
         setAuthReady(true);
@@ -426,52 +444,93 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, []);
 
-  // Helper to push an entire RadioCMSState snapshot into Cloud Firestore
-  const writeFullStateToFirestore = useCallback(async (targetState: RadioCMSState): Promise<boolean> => {
-    if (!isCloudAdminRef.current) return false;
-    setIsSyncingCloud(true);
-    setCloudError(null);
-    try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(targetState));
+  // Resilient per-collection sync to Cloud Firestore (compressing oversized base64 images cleanly)
+  const writeFullStateToFirestore = useCallback(
+    async (targetState: RadioCMSState): Promise<boolean> => {
+      if (!isCloudAdminRef.current) return false;
+      setIsSyncingCloud(true);
+      setCloudError(null);
 
-      for (const ch of targetState.channels) {
-        batch.set(doc(db, 'channels', sanitizeId(ch.id, generateId('ch'))), sanitizeChannelPayload(ch));
-      }
-      for (const btn of targetState.topButtons) {
-        batch.set(doc(db, 'topButtons', sanitizeId(btn.id, generateId('tb'))), sanitizeTopButtonPayload(btn));
-      }
-      for (const link of targetState.footerLinks) {
-        batch.set(doc(db, 'footerLinks', sanitizeId(link.id, generateId('fl'))), sanitizeFooterLinkPayload(link));
-      }
-      for (const prog of targetState.programs) {
-        batch.set(doc(db, 'programs', sanitizeId(prog.id, generateId('prog'))), sanitizeProgramPayload(prog));
-      }
-      for (const slide of targetState.heroSlides) {
-        batch.set(doc(db, 'heroSlides', sanitizeId(slide.id, generateId('slide'))), sanitizeHeroSlidePayload(slide));
-      }
-      for (const ad of targetState.ads) {
-        batch.set(doc(db, 'ads', sanitizeId(ad.id, generateId('ad'))), sanitizeAdBannerPayload(ad));
-      }
-      for (const post of targetState.posts) {
-        batch.set(doc(db, 'posts', sanitizeId(post.id, generateId('post'))), sanitizeBlogPostPayload(post));
-      }
-      for (const srv of targetState.services) {
-        batch.set(doc(db, 'services', sanitizeId(srv.id, generateId('srv'))), sanitizeServicePayload(srv));
-      }
+      try {
+        // 1. Compress logo & images so no pre-existing localStorage image breaks Firestore rules
+        const compressedLogo = await compressDataUrlIfNeeded(targetState.settings.logoUrl, 240000);
+        const compressedSlides = await Promise.all(
+          targetState.heroSlides.map(async (s) => ({
+            ...s,
+            imageUrl: await compressDataUrlIfNeeded(s.imageUrl, 240000),
+          }))
+        );
+        const compressedAds = await Promise.all(
+          targetState.ads.map(async (a) => ({
+            ...a,
+            imageUrl: await compressDataUrlIfNeeded(a.imageUrl, 240000),
+          }))
+        );
+        const compressedPosts = await Promise.all(
+          targetState.posts.map(async (p) => ({
+            ...p,
+            imageUrl: await compressDataUrlIfNeeded(p.imageUrl, 240000),
+          }))
+        );
 
-      await batch.commit();
-      cloudInitializedRef.current = true;
-      setCloudConnected(true);
-      return true;
-    } catch (error) {
-      logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
-      setCloudError('Não foi possível salvar os dados na nuvem. Verifique sua conta de administrador.');
-      return false;
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  }, []);
+        const preparedState: RadioCMSState = {
+          ...targetState,
+          settings: { ...targetState.settings, logoUrl: compressedLogo },
+          heroSlides: compressedSlides,
+          ads: compressedAds,
+          posts: compressedPosts,
+        };
+
+        // 2. Write siteConfig/main first (highest priority: identity, logo, colors, modules)
+        await setDoc(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(preparedState));
+        cloudInitializedRef.current = true;
+        setCloudConnected(true);
+
+        // 3. Sync each collection independently (upserts + removes deleted docs)
+        const syncCollection = async <T extends { id: string }>(
+          colName: string,
+          items: T[],
+          toPayload: (item: T) => Record<string, unknown>
+        ) => {
+          const existingSnap = await getDocs(collection(db, colName));
+          const keepIds = new Set<string>();
+
+          for (const item of items) {
+            const safeId = sanitizeId(item.id, generateId(colName.slice(0, 3)));
+            keepIds.add(safeId);
+            await setDoc(doc(db, colName, safeId), toPayload(item));
+          }
+
+          for (const existingDoc of existingSnap.docs) {
+            if (!keepIds.has(existingDoc.id)) {
+              await deleteDoc(doc(db, colName, existingDoc.id));
+            }
+          }
+        };
+
+        await syncCollection('channels', preparedState.channels, sanitizeChannelPayload);
+        await syncCollection('topButtons', preparedState.topButtons, sanitizeTopButtonPayload);
+        await syncCollection('footerLinks', preparedState.footerLinks, sanitizeFooterLinkPayload);
+        await syncCollection('programs', preparedState.programs, sanitizeProgramPayload);
+        await syncCollection('heroSlides', preparedState.heroSlides, sanitizeHeroSlidePayload);
+        await syncCollection('ads', preparedState.ads, sanitizeAdBannerPayload);
+        await syncCollection('posts', preparedState.posts, sanitizeBlogPostPayload);
+        await syncCollection('services', preparedState.services, sanitizeServicePayload);
+
+        setState(preparedState);
+        setLastSyncedAt(formatTimeNow());
+        setCloudError(null);
+        return true;
+      } catch (error) {
+        const info = logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
+        setCloudError(`Erro ao salvar na nuvem: ${info.error}`);
+        return false;
+      } finally {
+        setIsSyncingCloud(false);
+      }
+    },
+    []
+  );
 
   // Auto-seed Firestore once if verified admin signs in and siteConfig/main doesn't exist yet
   useEffect(() => {
@@ -701,33 +760,48 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
   const persistSiteConfig = useCallback((nextState: RadioCMSState) => {
     if (!isCloudAdminRef.current) return;
     setIsSyncingCloud(true);
-    setDoc(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(nextState))
-      .then(() => {
+    void (async () => {
+      try {
+        const compressedLogo = await compressDataUrlIfNeeded(nextState.settings.logoUrl, 240000);
+        const safeState: RadioCMSState =
+          compressedLogo === nextState.settings.logoUrl
+            ? nextState
+            : { ...nextState, settings: { ...nextState.settings, logoUrl: compressedLogo } };
+        await setDoc(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(safeState));
         cloudInitializedRef.current = true;
         setCloudConnected(true);
+        setLastSyncedAt(formatTimeNow());
         setCloudError(null);
-      })
-      .catch((error) => {
-        logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
-        setCloudError('Erro ao salvar configurações na nuvem.');
-      })
-      .finally(() => setIsSyncingCloud(false));
+      } catch (error) {
+        const info = logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
+        setCloudError(`Erro ao salvar configurações: ${info.error}`);
+      } finally {
+        setIsSyncingCloud(false);
+      }
+    })();
   }, []);
 
   const persistDoc = useCallback((colName: string, id: string, payload: Record<string, unknown>) => {
     if (!isCloudAdminRef.current) return;
     const safeId = sanitizeId(id, generateId(colName.slice(0, 3)));
     setIsSyncingCloud(true);
-    setDoc(doc(db, colName, safeId), payload)
-      .then(() => {
+    void (async () => {
+      try {
+        const nextPayload = { ...payload };
+        if (typeof nextPayload.imageUrl === 'string' && nextPayload.imageUrl.length > 260000) {
+          nextPayload.imageUrl = await compressDataUrlIfNeeded(nextPayload.imageUrl, 240000);
+        }
+        await setDoc(doc(db, colName, safeId), nextPayload);
         setCloudConnected(true);
+        setLastSyncedAt(formatTimeNow());
         setCloudError(null);
-      })
-      .catch((error) => {
-        logFirestoreError(error, OperationType.WRITE, `${colName}/${safeId}`);
-        setCloudError('Erro ao salvar alteração na nuvem.');
-      })
-      .finally(() => setIsSyncingCloud(false));
+      } catch (error) {
+        const info = logFirestoreError(error, OperationType.WRITE, `${colName}/${safeId}`);
+        setCloudError(`Erro ao salvar em ${colName}: ${info.error}`);
+      } finally {
+        setIsSyncingCloud(false);
+      }
+    })();
   }, []);
 
   const removeDoc = useCallback((colName: string, id: string) => {
@@ -735,10 +809,13 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     const safeId = sanitizeId(id, id);
     setIsSyncingCloud(true);
     deleteDoc(doc(db, colName, safeId))
-      .then(() => setCloudError(null))
+      .then(() => {
+        setLastSyncedAt(formatTimeNow());
+        setCloudError(null);
+      })
       .catch((error) => {
-        logFirestoreError(error, OperationType.DELETE, `${colName}/${safeId}`);
-        setCloudError('Erro ao excluir item na nuvem.');
+        const info = logFirestoreError(error, OperationType.DELETE, `${colName}/${safeId}`);
+        setCloudError(`Erro ao excluir item: ${info.error}`);
       })
       .finally(() => setIsSyncingCloud(false));
   }, []);
@@ -756,11 +833,13 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        isCloudAdminRef.current = true;
         setIsCloudAdmin(true);
         return true;
       }
       const adminDoc = await getDoc(doc(db, 'admins', user.uid));
       if (adminDoc.exists()) {
+        isCloudAdminRef.current = true;
         setIsCloudAdmin(true);
         return true;
       }
@@ -770,7 +849,9 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
       return false;
     } catch (error) {
       console.error('Google Sign-In error:', error);
-      setCloudError('Não foi possível concluir o login com Google.');
+      setCloudError(
+        'Não foi possível concluir o login com Google. Verifique se o popup foi permitido e se o domínio está autorizado no Firebase.'
+      );
       return false;
     }
   }, []);
@@ -778,6 +859,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
   const signOutAdmin = useCallback(async () => {
     try {
       await signOut(auth);
+      isCloudAdminRef.current = false;
       setIsCloudAdmin(false);
     } catch (error) {
       console.error('Sign out error:', error);
@@ -1065,35 +1147,32 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     [removeDoc]
   );
 
-  const reorderHeroSlide = useCallback(
-    (id: string, direction: 'up' | 'down') => {
-      setState((prev) => {
-        const sorted = [...prev.heroSlides].sort((a, b) => a.order - b.order);
-        const index = sorted.findIndex((s) => s.id === id);
-        if (index === -1) return prev;
-        const targetIndex = direction === 'up' ? index - 1 : index + 1;
-        if (targetIndex < 0 || targetIndex >= sorted.length) return prev;
+  const reorderHeroSlide = useCallback((id: string, direction: 'up' | 'down') => {
+    setState((prev) => {
+      const sorted = [...prev.heroSlides].sort((a, b) => a.order - b.order);
+      const index = sorted.findIndex((s) => s.id === id);
+      if (index === -1) return prev;
+      const targetIndex = direction === 'up' ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= sorted.length) return prev;
 
-        const swapped = [...sorted];
-        const temp = swapped[index];
-        swapped[index] = swapped[targetIndex];
-        swapped[targetIndex] = temp;
+      const swapped = [...sorted];
+      const temp = swapped[index];
+      swapped[index] = swapped[targetIndex];
+      swapped[targetIndex] = temp;
 
-        const reindexed = swapped.map((slide, i) => ({ ...slide, order: i + 1 }));
-        if (isCloudAdminRef.current) {
-          const batch = writeBatch(db);
-          for (const sl of reindexed) {
-            batch.set(doc(db, 'heroSlides', sanitizeId(sl.id, sl.id)), sanitizeHeroSlidePayload(sl));
-          }
-          batch.commit().catch((error) => {
-            logFirestoreError(error, OperationType.WRITE, 'heroSlides');
-          });
-        }
-        return { ...prev, heroSlides: reindexed };
-      });
-    },
-    []
-  );
+      const reindexed = swapped.map((slide, i) => ({ ...slide, order: i + 1 }));
+      if (isCloudAdminRef.current) {
+        void Promise.all(
+          reindexed.map((sl) =>
+            setDoc(doc(db, 'heroSlides', sanitizeId(sl.id, sl.id)), sanitizeHeroSlidePayload(sl))
+          )
+        ).catch((error) => {
+          logFirestoreError(error, OperationType.WRITE, 'heroSlides');
+        });
+      }
+      return { ...prev, heroSlides: reindexed };
+    });
+  }, []);
 
   const addAdBanner = useCallback(
     (ad: Omit<AdBanner, 'id' | 'clicks' | 'views'>) => {
@@ -1362,6 +1441,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         isCloudAdmin,
         cloudConnected,
         isSyncingCloud,
+        lastSyncedAt,
         cloudError,
         signInWithGoogleAdmin,
         signOutAdmin,
