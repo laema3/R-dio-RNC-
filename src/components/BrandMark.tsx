@@ -11,19 +11,19 @@ export function BrandMark({ compact = false }: BrandMarkProps) {
 
   if (logoUrl) {
     return (
-      <span className="inline-flex items-center gap-3 whitespace-nowrap shrink-0">
+      <span className="inline-flex items-center gap-2 sm:gap-3 min-w-0 max-w-full">
         <img
           src={logoUrl}
           alt={name}
           referrerPolicy="no-referrer"
           className={
             compact
-              ? 'h-14 w-auto max-w-[210px] object-contain rounded-xl'
-              : 'h-[88px] sm:h-[108px] w-auto max-w-[260px] sm:max-w-[380px] lg:max-w-[476px] object-contain rounded-2xl'
+              ? 'h-11 sm:h-14 w-auto max-w-[160px] sm:max-w-[210px] object-contain rounded-xl shrink-0'
+              : 'h-12 sm:h-[88px] lg:h-[108px] w-auto max-w-[150px] sm:max-w-[280px] lg:max-w-[476px] object-contain rounded-xl sm:rounded-2xl shrink-0'
           }
         />
         {!compact && (
-          <span className="font-display font-bold text-lg tracking-tight text-slate-900">
+          <span className="hidden sm:inline font-display font-bold text-base lg:text-lg tracking-tight text-slate-900 truncate">
             {name}
           </span>
         )}
@@ -31,17 +31,17 @@ export function BrandMark({ compact = false }: BrandMarkProps) {
     );
   }
 
-  const iconSize = compact ? 48 : 102;
-
   return (
-    <span className="inline-flex items-center gap-3 whitespace-nowrap shrink-0">
+    <span className="inline-flex items-center gap-2 sm:gap-3 min-w-0 max-w-full">
       <svg
-        width={iconSize}
-        height={iconSize}
         viewBox="0 0 32 32"
         fill="none"
         aria-hidden="true"
-        className="shrink-0 rounded-2xl"
+        className={
+          compact
+            ? 'w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-xl'
+            : 'w-11 h-11 sm:w-20 sm:h-20 lg:w-[102px] lg:h-[102px] shrink-0 rounded-xl sm:rounded-2xl'
+        }
       >
         <rect width="32" height="32" rx="10" fill="var(--brand-primary)" />
         <path
@@ -51,7 +51,7 @@ export function BrandMark({ compact = false }: BrandMarkProps) {
           strokeLinecap="round"
         />
       </svg>
-      <span className="font-display font-bold text-lg tracking-tight text-slate-900">
+      <span className="font-display font-bold text-sm sm:text-lg tracking-tight text-slate-900 truncate">
         {name}
       </span>
     </span>

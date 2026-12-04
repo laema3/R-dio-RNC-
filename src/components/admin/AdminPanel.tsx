@@ -249,7 +249,7 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex pb-20">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex flex-col w-[276px] shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
         <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">

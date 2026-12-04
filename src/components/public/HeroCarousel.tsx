@@ -98,27 +98,27 @@ export function HeroCarousel() {
           ))}
 
           {/* Slide Copy Overlay */}
-          <div className="relative z-20 h-full flex flex-col justify-end p-6 sm:p-10 lg:p-14 max-w-3xl">
-            <p className="text-xs sm:text-sm font-medium text-white/85 mb-2.5">
+          <div className="relative z-20 h-full flex flex-col justify-end p-5 pb-20 sm:p-10 lg:p-14 max-w-3xl">
+            <p className="text-xs sm:text-sm font-medium text-white/85 mb-2">
               {currentSlide.kicker}
             </p>
             <h1
               className="font-display font-bold text-white tracking-tight leading-[1.1] text-balance"
-              style={{ fontSize: 'clamp(1.75rem, 3.6vw, 3.25rem)' }}
+              style={{ fontSize: 'clamp(1.5rem, 3.6vw, 3.25rem)' }}
             >
               {currentSlide.title}
             </h1>
-            <p className="mt-3 sm:mt-4 text-sm sm:text-base text-white/85 leading-relaxed max-w-2xl line-clamp-3">
+            <p className="mt-2.5 sm:mt-4 text-xs sm:text-base text-white/85 leading-relaxed max-w-2xl line-clamp-3">
               {currentSlide.subtitle}
             </p>
 
-            <div className="mt-6 flex flex-wrap items-center gap-4">
+            <div className="mt-5 sm:mt-6 flex flex-wrap items-center gap-3 sm:gap-4">
               {currentSlide.ctaAction === 'external' && currentSlide.ctaUrl ? (
                 <a
                   href={currentSlide.ctaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 px-6 py-3 text-sm font-semibold text-white rounded-lg transition-transform duration-150 active:scale-[0.99] hover:opacity-95 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white rounded-lg transition-transform duration-150 active:scale-[0.99] hover:opacity-95 whitespace-nowrap shrink-0"
                   style={{ backgroundColor: 'var(--brand-primary)' }}
                 >
                   {currentSlide.ctaLabel}
@@ -128,7 +128,7 @@ export function HeroCarousel() {
                 <button
                   type="button"
                   onClick={() => handleSlideCta(currentSlide)}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 text-sm font-semibold text-white rounded-lg transition-transform duration-150 active:scale-[0.99] hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white rounded-lg transition-transform duration-150 active:scale-[0.99] hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
                   style={{ backgroundColor: 'var(--brand-primary)' }}
                 >
                   {currentSlide.ctaAction === 'play' ? (
@@ -157,12 +157,12 @@ export function HeroCarousel() {
           {/* Carousel Controls */}
           {activeSlides.length > 1 && (
             <>
-              <div className="absolute z-20 right-5 bottom-5 sm:right-8 sm:bottom-8 flex items-center gap-2">
+              <div className="absolute z-20 right-4 bottom-4 sm:right-8 sm:bottom-8 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={goPrev}
                   aria-label="Banner anterior"
-                  className="w-11 h-11 rounded-lg bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -170,7 +170,7 @@ export function HeroCarousel() {
                   type="button"
                   onClick={goNext}
                   aria-label="Próximo banner"
-                  className="w-11 h-11 rounded-lg bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>

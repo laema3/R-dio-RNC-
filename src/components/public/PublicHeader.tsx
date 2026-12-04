@@ -125,13 +125,13 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
     .sort((a, b) => a.order - b.order);
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 w-full overflow-x-clip bg-white/95 backdrop-blur-md border-b border-slate-200">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
         {/* Zone 1: Brand wordmark + Configurable Top Buttons without clipping or scrollbars */}
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 xl:flex-initial">
           <a
             href="#inicio"
-            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded-md whitespace-nowrap shrink-0"
+            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded-md min-w-0 max-w-full inline-flex items-center"
           >
             <BrandMark />
           </a>
@@ -160,11 +160,11 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
         </nav>
 
         {/* Zone 3: Single primary action */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="px-4 py-2 text-sm font-semibold text-white rounded-lg transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white rounded-lg transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
             style={{ backgroundColor: 'var(--brand-primary)' }}
           >
             Painel Admin
@@ -175,7 +175,7 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
-              className="xl:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="xl:hidden inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0 cursor-pointer"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -184,9 +184,9 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
       </div>
 
       {mobileOpen && (
-        <div className="xl:hidden bg-white border-t border-slate-200 px-4 sm:px-6 py-4 space-y-4">
+        <div className="xl:hidden bg-white border-t border-slate-200 px-3 sm:px-6 py-4 space-y-4 max-h-[calc(100dvh-5rem)] overflow-y-auto">
           {activeTopButtons.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2.5 pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
               {activeTopButtons.map((btn) =>
                 renderTopActionButton(btn, () => setMobileOpen(false))
               )}

@@ -34,7 +34,9 @@ export function PublicFooter({ onOpenAdmin }: PublicFooterProps) {
   return (
     <footer
       className={`bg-slate-50 border-t border-slate-200 pt-14 ${
-        modules.player ? 'pb-28' : 'pb-12'
+        modules.player
+          ? 'pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-28'
+          : 'pb-12'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
