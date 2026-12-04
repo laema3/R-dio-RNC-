@@ -56,24 +56,7 @@ function renderTopActionButton(btn: TopHeaderButton, onClick?: () => void) {
     );
   }
 
-  if (btn.variant === 'live-badge') {
-    return (
-      <a
-        key={btn.id}
-        href={btn.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onClick}
-        className="inline-flex items-center gap-2 px-3 py-1.5 text-white bg-[#e51919] hover:bg-[#cc1414] rounded-lg transition-colors whitespace-nowrap shrink-0 leading-tight"
-      >
-        <Youtube className="w-4 h-4 text-white shrink-0" />
-        <div className="flex flex-col text-left">
-          <span className="text-[11px] font-extrabold tracking-wide">Live AO VIVO</span>
-          <span className="text-[10px] font-normal opacity-95">Seg a Sex - 12h</span>
-        </div>
-      </a>
-    );
-  }
+
 
   if (btn.variant === 'playstore') {
     return (

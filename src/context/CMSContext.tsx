@@ -393,7 +393,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     isCloudAdminRef.current = isCloudAdmin;
   }, [isCloudAdmin]);
 
-  // Apply dynamic brand color palette (or clean neutral fallback if palette module is disabled)
+  // Apply dynamic brand color palette and browser favicon
   useEffect(() => {
     const root = document.documentElement;
     if (state.modules.palette) {
@@ -410,7 +410,23 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
       root.style.setProperty('--brand-border', '#e2e8f0');
     }
     document.title = `${state.settings.name} — ${state.settings.cityState}`;
-  }, [state.palette, state.modules.palette, state.settings.name, state.settings.cityState]);
+
+    // Update browser favicon dynamically
+    let link = document.querySelector("link[rel*='icon']") as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.type = 'image/x-icon';
+      link.rel = 'shortcut icon';
+      document.getElementsByTagName('head')[0].appendChild(link);
+    }
+    if (state.settings.logoUrl) {
+      link.href = state.settings.logoUrl;
+    } else {
+      const primaryColor = state.modules.palette ? state.palette.primary : '#15803d';
+      const svgFavicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="${primaryColor}"/><path d="M9 19V13M13 22V10M17 18V14M21 21V11M25 17V15" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+      link.href = `data:image/svg+xml;utf8,${encodeURIComponent(svgFavicon)}`;
+    }
+  }, [state.palette, state.modules.palette, state.settings.name, state.settings.cityState, state.settings.logoUrl]);
 
   // 1. Firebase Auth State & Verified Admin Verification
   useEffect(() => {
