@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -376,6 +377,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<RadioCMSState>(state);
   const isCloudAdminRef = useRef<boolean>(false);
   const cloudInitializedRef = useRef<boolean>(false);
+  const isPublishingRef = useRef<boolean>(false);
   const autoSeededRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -421,7 +423,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+      if ((user.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
         isCloudAdminRef.current = true;
         setIsCloudAdmin(true);
         setAuthReady(true);
@@ -448,9 +450,11 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
   const writeFullStateToFirestore = useCallback(
     async (targetState: RadioCMSState): Promise<boolean> => {
       if (!isCloudAdminRef.current) return false;
+      isPublishingRef.current = true;
       setIsSyncingCloud(true);
       setCloudError(null);
 
+      let currentStep = 'siteConfig/main';
       try {
         // 1. Compress logo & images so no pre-existing localStorage image breaks Firestore rules
         const compressedLogo = await compressDataUrlIfNeeded(targetState.settings.logoUrl, 240000);
@@ -481,30 +485,31 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
           posts: compressedPosts,
         };
 
-        // 2. Write siteConfig/main first (highest priority: identity, logo, colors, modules)
+        // 2. Write siteConfig/main first (identity, logo, colors, modules)
+        currentStep = 'siteConfig/main';
         await setDoc(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(preparedState));
-        cloudInitializedRef.current = true;
-        setCloudConnected(true);
 
-        // 3. Sync each collection independently (upserts + removes deleted docs)
+        // 3. Sync each collection independently (parallel upserts + remove orphaned docs)
         const syncCollection = async <T extends { id: string }>(
           colName: string,
           items: T[],
           toPayload: (item: T) => Record<string, unknown>
         ) => {
+          currentStep = colName;
           const existingSnap = await getDocs(collection(db, colName));
           const keepIds = new Set<string>();
 
-          for (const item of items) {
-            const safeId = sanitizeId(item.id, generateId(colName.slice(0, 3)));
-            keepIds.add(safeId);
-            await setDoc(doc(db, colName, safeId), toPayload(item));
-          }
+          await Promise.all(
+            items.map((item) => {
+              const safeId = sanitizeId(item.id, generateId(colName.slice(0, 3)));
+              keepIds.add(safeId);
+              return setDoc(doc(db, colName, safeId), toPayload(item));
+            })
+          );
 
-          for (const existingDoc of existingSnap.docs) {
-            if (!keepIds.has(existingDoc.id)) {
-              await deleteDoc(doc(db, colName, existingDoc.id));
-            }
+          const toDelete = existingSnap.docs.filter((d) => !keepIds.has(d.id));
+          if (toDelete.length > 0) {
+            await Promise.all(toDelete.map((d) => deleteDoc(doc(db, colName, d.id))));
           }
         };
 
@@ -517,15 +522,25 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         await syncCollection('posts', preparedState.posts, sanitizeBlogPostPayload);
         await syncCollection('services', preparedState.services, sanitizeServicePayload);
 
+        // 4. Confirm the document is genuinely persisted on the Firestore server
+        currentStep = 'verificação no servidor';
+        const verified = await getDocFromServer(doc(db, 'siteConfig', 'main'));
+        if (!verified.exists()) {
+          throw new Error('O servidor não confirmou a gravação de siteConfig/main.');
+        }
+
+        cloudInitializedRef.current = true;
+        setCloudConnected(true);
         setState(preparedState);
         setLastSyncedAt(formatTimeNow());
         setCloudError(null);
         return true;
       } catch (error) {
-        const info = logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
-        setCloudError(`Erro ao salvar na nuvem: ${info.error}`);
+        const info = logFirestoreError(error, OperationType.WRITE, currentStep);
+        setCloudError(`Erro ao salvar (${currentStep}): ${info.error}`);
         return false;
       } finally {
+        isPublishingRef.current = false;
         setIsSyncingCloud(false);
       }
     },
@@ -539,7 +554,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       try {
-        const snap = await getDoc(doc(db, 'siteConfig', 'main'));
+        const snap = await getDocFromServer(doc(db, 'siteConfig', 'main'));
         if (!snap.exists()) {
           await writeFullStateToFirestore(stateRef.current);
         }
@@ -560,6 +575,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         doc(db, 'siteConfig', 'main'),
         (snap) => {
+          if (isPublishingRef.current) return;
           if (snap.exists()) {
             cloudInitializedRef.current = true;
             setCloudConnected(true);
@@ -577,6 +593,9 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
                 ? data.availableTimeSlots
                 : prev.availableTimeSlots,
             }));
+          } else {
+            cloudInitializedRef.current = false;
+            setCloudConnected(false);
           }
         },
         (error) => {
@@ -601,6 +620,7 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           q,
           (snapshot) => {
+            if (isPublishingRef.current) return;
             if (!cloudInitializedRef.current && snapshot.empty) return;
             const items = snapshot.docs.map(
               (d) => ({ ...(d.data() as Record<string, unknown>), id: d.id } as T)
@@ -832,29 +852,60 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         setCloudError('Sua conta Google precisa ter e-mail verificado.');
         return false;
       }
-      if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
-        isCloudAdminRef.current = true;
-        setIsCloudAdmin(true);
-        return true;
+
+      let isAllowed =
+        (user.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+      if (!isAllowed) {
+        const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+        isAllowed = adminDoc.exists();
       }
-      const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-      if (adminDoc.exists()) {
-        isCloudAdminRef.current = true;
-        setIsCloudAdmin(true);
-        return true;
+
+      if (!isAllowed) {
+        setCloudError(
+          `A conta ${user.email} não tem permissão de administrador. Entre com ${BOOTSTRAPPED_ADMIN_EMAIL}.`
+        );
+        return false;
       }
-      setCloudError(
-        `A conta ${user.email} não tem permissão de administrador. Entre com ${BOOTSTRAPPED_ADMIN_EMAIL}.`
-      );
-      return false;
+
+      isCloudAdminRef.current = true;
+      setIsCloudAdmin(true);
+
+      // Immediately publish local edits if the cloud database is currently empty
+      try {
+        const serverSnap = await getDocFromServer(doc(db, 'siteConfig', 'main'));
+        if (!serverSnap.exists()) {
+          autoSeededRef.current = true;
+          await writeFullStateToFirestore(stateRef.current);
+        }
+      } catch (seedErr) {
+        logFirestoreError(seedErr, OperationType.GET, 'siteConfig/main');
+      }
+      return true;
     } catch (error) {
       console.error('Google Sign-In error:', error);
-      setCloudError(
-        'Não foi possível concluir o login com Google. Verifique se o popup foi permitido e se o domínio está autorizado no Firebase.'
-      );
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+      if (code === 'auth/unauthorized-domain') {
+        setCloudError(
+          `Domínio "${host}" ainda não está autorizado no Firebase Authentication. Adicione-o em Firebase Console → Authentication → Settings → Authorized domains (ou faça a primeira publicação aqui pelo ambiente de desenvolvimento).`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setCloudError(
+          'O navegador bloqueou a janela de login do Google (popup). Libere popups para este site na barra de endereços e tente novamente.'
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setCloudError('A janela de login do Google foi fechada antes de concluir. Tente novamente.');
+      } else {
+        const msg = error instanceof Error ? error.message : String(error);
+        setCloudError(`Erro no login Google (${code || 'desconhecido'}): ${msg}`);
+      }
       return false;
     }
-  }, []);
+  }, [writeFullStateToFirestore]);
 
   const signOutAdmin = useCallback(async () => {
     try {

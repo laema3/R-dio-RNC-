@@ -5,7 +5,7 @@ import { readFileAsDataUrl } from '../../utils/helpers';
 import { BrandMark } from '../BrandMark';
 
 export function AdminIdentity() {
-  const { state, updateSettings, updateChannel } = useCMS();
+  const { state, isCloudAdmin, updateSettings, updateChannel } = useCMS();
   const activeChannel =
     state.channels.find((c) => c.id === state.activeChannelId) ?? state.channels[0];
 
@@ -28,7 +28,7 @@ export function AdminIdentity() {
       updateChannel(activeChannel.id, { streamUrl: radioStreamUrl.trim() });
     }
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 3000);
+    window.setTimeout(() => setSavedNotice(false), 4500);
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -70,14 +70,22 @@ export function AdminIdentity() {
       {savedNotice && (
         <div
           role="status"
-          className="p-3.5 rounded-lg border text-sm font-medium"
-          style={{
-            backgroundColor: 'var(--brand-surface)',
-            borderColor: 'var(--brand-border)',
-            color: 'var(--brand-primary-dark)',
-          }}
+          className={`p-3.5 rounded-lg border text-sm font-medium ${
+            isCloudAdmin ? '' : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+          style={
+            isCloudAdmin
+              ? {
+                  backgroundColor: 'var(--brand-surface)',
+                  borderColor: 'var(--brand-border)',
+                  color: 'var(--brand-primary-dark)',
+                }
+              : undefined
+          }
         >
-          Dados da emissora salvos e atualizados no portal.
+          {isCloudAdmin
+            ? 'Dados da emissora salvos no banco de dados na nuvem e atualizados no portal.'
+            : 'Salvo apenas neste navegador! Clique em "Conectar com Google e Publicar" na barra amarela acima para sincronizar com a Vercel.'}
         </div>
       )}
 

@@ -67,6 +67,7 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
     toggleModule,
     authUser,
     isCloudAdmin,
+    cloudConnected,
     isSyncingCloud,
     lastSyncedAt,
     cloudError,
@@ -381,19 +382,22 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
           {/* Cloud Database Synchronization Bar */}
           {!isCloudAdmin ? (
-            <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="mb-6 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                   <CloudOff className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <p className="font-display font-semibold text-sm text-amber-950">
-                    Atenção: Modo Local — ainda não está salvando no banco de dados
+                    {cloudConnected
+                      ? 'Modo Local — conecte com o Google para salvar novas alterações na nuvem'
+                      : 'Banco de dados na nuvem ainda está VAZIO — suas alterações só estão neste navegador'}
                   </p>
                   <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
-                    Para que suas alterações (cores, logomarca, banners, links e rádio) apareçam na
-                    Vercel e em outros computadores, clique em <strong>Conectar com Google</strong>{' '}
-                    usando sua conta de administrador.
+                    Por isso o link da Vercel ainda mostra o layout padrão. Clique em{' '}
+                    <strong>Conectar com Google e Publicar</strong> usando a conta{' '}
+                    <span className="font-semibold">camillasites@gmail.com</span> para enviar
+                    cores, logomarca, banners e links para o banco de dados.
                   </p>
                   {cloudError && (
                     <p className="text-xs font-semibold text-red-700 mt-1.5">{cloudError}</p>
@@ -402,12 +406,47 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
               </div>
               <button
                 type="button"
+                disabled={isSyncingCloud}
                 onClick={() => void signInWithGoogleAdmin()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 style={{ backgroundColor: 'var(--brand-primary)' }}
               >
                 <Cloud className="w-4 h-4" />
-                Conectar com Google
+                {isSyncingCloud ? 'Conectando...' : 'Conectar com Google e Publicar'}
+              </button>
+            </div>
+          ) : !cloudConnected ? (
+            <div className="mb-6 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CloudOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    Google conectado ({authUser?.email}), mas o banco de dados na nuvem ainda está
+                    vazio!
+                  </p>
+                  <p className="text-amber-900 mt-0.5">
+                    Clique em <strong>Publicar Tudo na Nuvem Agora</strong> para enviar todas as
+                    configurações atuais para o site na Vercel.
+                  </p>
+                  {cloudError && <p className="text-red-700 font-semibold mt-1">{cloudError}</p>}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSyncingCloud}
+                onClick={async () => {
+                  setPublishSuccess(false);
+                  const ok = await publishCurrentStateToCloud();
+                  if (ok) {
+                    setPublishSuccess(true);
+                    window.setTimeout(() => setPublishSuccess(false), 6000);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white rounded-lg hover:opacity-90 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                {isSyncingCloud ? 'Publicando...' : 'Publicar Tudo na Nuvem Agora'}
               </button>
             </div>
           ) : (
@@ -416,18 +455,18 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
                 <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
                 <div className="min-w-0">
                   <span className="font-semibold">
-                    Banco de dados conectado ({authUser?.email})
+                    Nuvem sincronizada ({authUser?.email})
                   </span>
                   <span className="text-emerald-800">
                     {isSyncingCloud
                       ? ' · Salvando alterações na nuvem...'
                       : lastSyncedAt
-                      ? ` · Último envio às ${lastSyncedAt}`
-                      : ' · Sincronização automática ativa'}
+                      ? ` · Confirmado no servidor às ${lastSyncedAt}`
+                      : ' · Sincronização automática ativa com a Vercel'}
                   </span>
                   {publishSuccess && (
                     <p className="text-emerald-700 font-semibold mt-0.5">
-                      Tudo publicado no banco de dados! Atualize a página na Vercel para ver.
+                      Confirmado no servidor! Agora basta recarregar o link da Vercel.
                     </p>
                   )}
                   {cloudError && <p className="text-red-700 font-semibold mt-0.5">{cloudError}</p>}
@@ -441,7 +480,7 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
                   const ok = await publishCurrentStateToCloud();
                   if (ok) {
                     setPublishSuccess(true);
-                    window.setTimeout(() => setPublishSuccess(false), 5000);
+                    window.setTimeout(() => setPublishSuccess(false), 6000);
                   }
                 }}
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-90 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"

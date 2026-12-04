@@ -37,6 +37,15 @@ export function compressDataUrlIfNeeded(
   }
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => finish(''), 5000);
+
     const img = new Image();
     img.onload = () => {
       let maxDim = 1000;
@@ -72,9 +81,9 @@ export function compressDataUrlIfNeeded(
         result = tryEncode(maxDim, quality, 'image/jpeg');
         quality = Math.max(0.4, quality - 0.1);
       }
-      resolve(result && result.length <= 340000 ? result : '');
+      finish(result && result.length <= 340000 ? result : '');
     };
-    img.onerror = () => resolve('');
+    img.onerror = () => finish('');
     img.src = url;
   });
 }
