@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global radio portal identity, color palette, enabled modules, active channel, and booking time slots.",
+      "type": "object",
+      "properties": {
+        "settings": { "type": "object", "description": "Station name, slogan, logo URL, address, phone, WhatsApp, and social links." },
+        "palette": { "type": "object", "description": "Active light-mode brand color palette." },
+        "modules": { "type": "object", "description": "Boolean toggle flags for each portal module." },
+        "activeChannelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "availableTimeSlots": { "type": "array", "description": "Available studio booking times (max 24 slots)." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settings", "palette", "modules", "activeChannelId", "availableTimeSlots", "updatedAt"]
+    },
+    "RadioChannel": {
+      "title": "RadioChannel",
+      "description": "Live radio streaming channel configuration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "genre": { "type": "string", "maxLength": 120 },
+        "currentShow": { "type": "string", "maxLength": 140 },
+        "currentTrack": { "type": "string", "maxLength": 180 },
+        "host": { "type": "string", "maxLength": 100 },
+        "streamUrl": { "type": "string", "maxLength": 600 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortName", "genre", "currentShow", "currentTrack", "host", "streamUrl", "active", "updatedAt"]
+    },
+    "TopHeaderButton": {
+      "title": "TopHeaderButton",
+      "description": "Configurable action button displayed in the public site top bar.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "variant": { "type": "string", "enum": ["green-whatsapp", "live-badge", "playstore", "outline"] },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "url", "variant", "active", "order", "updatedAt"]
+    },
+    "FooterSocialLink": {
+      "title": "FooterSocialLink",
+      "description": "Configurable social link button displayed in the public site footer.",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "enum": ["instagram", "facebook", "youtube", "whatsapp", "website"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platform", "label", "url", "active", "order", "updatedAt"]
+    },
+    "BroadcastProgram": {
+      "title": "BroadcastProgram",
+      "description": "Scheduled radio show in the musical programming grid.",
+      "type": "object",
+      "properties": {
+        "timeRange": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "host": { "type": "string", "maxLength": 100 },
+        "days": { "type": "string", "maxLength": 80 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["timeRange", "title", "host", "days", "channelId", "description", "active", "updatedAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Hero carousel banner slide on the homepage.",
+      "type": "object",
+      "properties": {
+        "kicker": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "ctaLabel": { "type": "string", "maxLength": 60 },
+        "ctaAction": { "type": "string", "enum": ["play", "schedule", "blog", "ads", "external"] },
+        "ctaUrl": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kicker", "title", "subtitle", "ctaLabel", "ctaAction", "imageUrl", "active", "order", "updatedAt"]
+    },
+    "AdBanner": {
+      "title": "AdBanner",
+      "description": "Commercial advertiser banner displayed in portal ad carousels.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "segment": { "type": "string", "maxLength": 100 },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 500 },
+        "placement": { "type": "string", "enum": ["leaderboard", "midpage", "partner_card", "sidebar"] },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "targetUrl": { "type": "string", "maxLength": 600 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "clicks": { "type": "number" },
+        "views": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "segment", "headline", "description", "placement", "imageUrl", "targetUrl", "whatsapp", "startDate", "endDate", "active", "clicks", "views", "updatedAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "News and editorial article published on the radio portal blog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 40 },
+        "readTime": { "type": "string", "maxLength": 40 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "featured": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "author", "date", "readTime", "excerpt", "content", "imageUrl", "featured", "published", "updatedAt"]
+    },
+    "ScheduleService": {
+      "title": "ScheduleService",
+      "description": "Bookable studio or commercial appointment service type.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "description": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "duration", "description", "active", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Private online booking request containing client PII. Readable and manageable only by verified admins.",
+      "type": "object",
+      "properties": {
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "company": { "type": "string", "maxLength": 120 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "time": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pendente", "confirmado", "concluido", "cancelado"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientName", "phone", "email", "company", "serviceId", "serviceName", "date", "time", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "PII-free public slot reservation index allowing visitors to see unavailable date/time slots without exposing client details.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "time": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "time", "bookingId", "active", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized portal administrator record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Singleton portal configuration document at /siteConfig/main."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/RadioChannel" },
+      "description": "Radio streaming channels."
+    },
+    "/topButtons/{buttonId}": {
+      "schema": { "$ref": "#/entities/TopHeaderButton" },
+      "description": "Configurable top header buttons."
+    },
+    "/footerLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/FooterSocialLink" },
+      "description": "Configurable footer social links."
+    },
+    "/programs/{programId}": {
+      "schema": { "$ref": "#/entities/BroadcastProgram" },
+      "description": "Musical schedule items."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Homepage hero carousel slides."
+    },
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdBanner" },
+      "description": "Commercial advertising banners."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Blog articles and news posts."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ScheduleService" },
+      "description": "Bookable studio and commercial services."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private online booking records containing client PII."
+    },
+    "/bookedSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Public PII-free date/time slot occupancy markers."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified administrator role documents."
+    }
+  }
+}

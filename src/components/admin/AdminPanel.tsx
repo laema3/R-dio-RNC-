@@ -3,16 +3,21 @@ import {
   Building2,
   CalendarDays,
   Clock,
+  Cloud,
+  CloudOff,
   ExternalLink,
   FileText,
   Globe,
   Images,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Megaphone,
   Menu,
   Palette,
   Radio,
   Share2,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { BrandMark } from '../BrandMark';
@@ -35,6 +40,8 @@ interface AdminPanelProps {
   onExitAdmin: () => void;
 }
 
+const ADMIN_STORAGE_KEY = 'radio_rnc_uberaba_auth_authenticated';
+
 const SIDEBAR_ITEMS: {
   id: AdminSection;
   label: string;
@@ -55,13 +62,135 @@ const SIDEBAR_ITEMS: {
 ];
 
 export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
-  const { state, toggleModule } = useCMS();
+  const {
+    state,
+    toggleModule,
+    authUser,
+    isCloudAdmin,
+    isSyncingCloud,
+    cloudError,
+    signInWithGoogleAdmin,
+    signOutAdmin,
+  } = useCMS();
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(ADMIN_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [passwordInput, setPasswordInput] = useState('');
+  const [authError, setAuthError] = useState(false);
+
   const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const activeItem = SIDEBAR_ITEMS.find((i) => i.id === activeSection) ?? SIDEBAR_ITEMS[0];
   const activeModuleKey = activeItem.moduleKey;
   const isActiveModuleEnabled = activeModuleKey ? state.modules[activeModuleKey] : true;
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordInput === 'rnc*2027@') {
+      setIsAuthenticated(true);
+      setAuthError(false);
+      try {
+        sessionStorage.setItem(ADMIN_STORAGE_KEY, 'true');
+      } catch {
+        // ignore
+      }
+    } else {
+      setAuthError(true);
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    try {
+      sessionStorage.removeItem(ADMIN_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    void signOutAdmin();
+    onExitAdmin();
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-8 space-y-6">
+          <div className="text-center">
+            <div
+              className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center mb-3"
+              style={{
+                backgroundColor: 'var(--brand-surface)',
+                color: 'var(--brand-primary)',
+              }}
+            >
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h1 className="font-display font-bold text-2xl text-slate-900">
+              Painel Administrativo
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              {state.settings.name} — Insira a senha de acesso para gerenciar o portal.
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            {authError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700 text-center"
+              >
+                Senha incorreta. Tente novamente.
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="admin-pass" className="block text-xs font-medium text-slate-700 mb-1">
+                Senha de Acesso *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="admin-pass"
+                  type="password"
+                  required
+                  autoFocus
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    setAuthError(false);
+                  }}
+                  placeholder="••••••••••••"
+                  className="w-full pl-10 pr-4 py-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 px-4 text-sm font-semibold text-white rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              Entrar no Painel
+            </button>
+
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="w-full py-2.5 px-4 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Voltar ao Site Público
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   const handleSelectSection = (id: AdminSection) => {
     setActiveSection(id);
@@ -118,13 +247,21 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex pb-20">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex flex-col w-[276px] shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center">
+        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
           <BrandMark compact />
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sair / Bloquear"
+            className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
 
         {renderSidebarNav()}
 
-        <div className="p-4 border-t border-slate-200">
+        <div className="p-4 border-t border-slate-200 space-y-2">
           <button
             type="button"
             onClick={onExitAdmin}
@@ -132,6 +269,14 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
           >
             <ExternalLink className="w-4 h-4" />
             Ver Site ao Vivo
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sair do Painel
           </button>
         </div>
       </aside>
@@ -158,7 +303,7 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
               </button>
             </div>
             {renderSidebarNav()}
-            <div className="p-4 border-t border-slate-200">
+            <div className="p-4 border-t border-slate-200 space-y-2">
               <button
                 type="button"
                 onClick={onExitAdmin}
@@ -166,6 +311,14 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
               >
                 <ExternalLink className="w-4 h-4" />
                 Ver Site ao Vivo
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sair do Painel
               </button>
             </div>
           </aside>
@@ -222,6 +375,50 @@ export function AdminPanel({ onExitAdmin }: AdminPanelProps) {
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
+          {/* Cloud Database Synchronization Bar */}
+          {!isCloudAdmin ? (
+            <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <CloudOff className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display font-semibold text-sm text-slate-900">
+                    Conecte sua conta Google para salvar alterações na nuvem
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Sem login Google, as edições ficam apenas neste navegador. Conecte sua conta de
+                    administrador para sincronizar cores, banners, links e notícias em todos os
+                    computadores e celulares.
+                  </p>
+                  {cloudError && (
+                    <p className="text-xs font-medium text-red-600 mt-1.5">{cloudError}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogleAdmin()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <Cloud className="w-4 h-4" />
+                Conectar com Google
+              </button>
+            </div>
+          ) : (
+            <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="truncate">
+                  Banco de dados na nuvem ativo ({authUser?.email})
+                  {isSyncingCloud ? ' · Salvando...' : ' · Sincronizado para todos os dispositivos'}
+                </span>
+              </div>
+              {cloudError && <span className="text-red-700 font-medium">{cloudError}</span>}
+            </div>
+          )}
+
           {activeModuleKey && !isActiveModuleEnabled && (
             <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-sm text-amber-900">

@@ -23,15 +23,55 @@ export function formatDateBR(isoDate: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+/**
+ * Reads an image file and compresses it if needed so the resulting Data URL
+ * stays safely within the Firestore blueprint limit (350,000 chars).
+ */
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
+      if (typeof reader.result !== 'string') {
         reject(new Error('Falha ao ler arquivo de imagem.'));
+        return;
       }
+      const rawDataUrl = reader.result;
+      if (rawDataUrl.length <= 280000) {
+        resolve(rawDataUrl);
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl.slice(0, 340000));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+
+        let quality = 0.78;
+        let compressed = canvas.toDataURL('image/jpeg', quality);
+        while (compressed.length > 320000 && quality > 0.35) {
+          quality -= 0.12;
+          compressed = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(compressed);
+      };
+      img.onerror = () => resolve(rawDataUrl.slice(0, 340000));
+      img.src = rawDataUrl;
     };
     reader.onerror = () => reject(new Error('Erro ao processar imagem.'));
     reader.readAsDataURL(file);
@@ -39,10 +79,13 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function generateId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${cleanPrefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function getUpcomingDates(count = 10): { iso: string; weekday: string; day: string; month: string }[] {
+export function getUpcomingDates(
+  count = 10
+): { iso: string; weekday: string; day: string; month: string }[] {
   const result: { iso: string; weekday: string; day: string; month: string }[] = [];
   const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];

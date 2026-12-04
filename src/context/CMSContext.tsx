@@ -1,4 +1,19 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import {
   AdBanner,
   BlogPost,
@@ -16,11 +31,37 @@ import {
 import { TopHeaderButton, FooterSocialLink } from '../types/customButtons';
 import { DEFAULT_CMS_STATE } from '../data/defaultData';
 import { generateId } from '../utils/helpers';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  googleProvider,
+  logFirestoreError,
+  OperationType,
+} from '../firebase';
 
 const STORAGE_KEY = 'radio_rnc_uberaba_cms_v1';
 
+export interface PublicBookedSlot {
+  id: string;
+  date: string;
+  time: string;
+  bookingId: string;
+  active: boolean;
+}
+
 interface CMSContextValue {
   state: RadioCMSState;
+  bookedSlots: PublicBookedSlot[];
+  authUser: User | null;
+  authReady: boolean;
+  isCloudAdmin: boolean;
+  cloudConnected: boolean;
+  isSyncingCloud: boolean;
+  cloudError: string | null;
+  signInWithGoogleAdmin: () => Promise<boolean>;
+  signOutAdmin: () => Promise<void>;
+  publishCurrentStateToCloud: () => Promise<boolean>;
   toggleModule: (key: ModuleKey) => void;
   updateSettings: (settings: Partial<SiteSettings>) => void;
   updatePalette: (palette: ColorPalette) => void;
@@ -68,6 +109,230 @@ interface CMSContextValue {
 
 const CMSContext = createContext<CMSContextValue | null>(null);
 
+// ============================================================================
+// Blueprint-Synchronized Sanitizers (Guarantee Firestore Rules Compatibility)
+// ============================================================================
+const clip = (val: unknown, max: number, fallback = ''): string => {
+  const s = typeof val === 'string' ? val : fallback;
+  return s.slice(0, max);
+};
+
+const clipNonEmpty = (val: unknown, max: number, fallback: string): string => {
+  const s = typeof val === 'string' && val.trim().length > 0 ? val : fallback;
+  return s.slice(0, max);
+};
+
+const sanitizeId = (val: unknown, fallback: string): string => {
+  const raw = typeof val === 'string' ? val.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  return (raw.length > 0 ? raw : fallback).slice(0, 128);
+};
+
+function sanitizeSiteConfigPayload(state: RadioCMSState) {
+  const s = state.settings;
+  const p = state.palette;
+  const m = state.modules;
+  const validSlots = (state.availableTimeSlots || [])
+    .filter((t) => typeof t === 'string' && /^[0-9]{2}:[0-9]{2}$/.test(t))
+    .slice(0, 24);
+
+  return {
+    settings: {
+      name: clipNonEmpty(s.name, 120, 'Rádio RNC Uberaba'),
+      slogan: clip(s.slogan, 260),
+      logoUrl: clip(s.logoUrl, 350000),
+      address: clip(s.address, 200),
+      neighborhood: clip(s.neighborhood, 100),
+      cityState: clip(s.cityState, 100),
+      whatsapp: clip(s.whatsapp, 40),
+      phone: clip(s.phone, 40),
+      email: clip(s.email, 160),
+      website: clip(s.website, 300),
+      instagram: clip(s.instagram, 300),
+      youtube: clip(s.youtube, 300),
+      facebook: clip(s.facebook, 300),
+    },
+    palette: {
+      id: sanitizeId(p.id, 'agro-emerald'),
+      name: clipNonEmpty(p.name, 80, 'Personalizada'),
+      description: clip(p.description, 200),
+      primary: clipNonEmpty(p.primary, 20, '#15803d'),
+      primaryDark: clipNonEmpty(p.primaryDark, 20, '#166534'),
+      secondary: clipNonEmpty(p.secondary, 20, '#d97706'),
+      surface: clipNonEmpty(p.surface, 20, '#f0fdf4'),
+      border: clipNonEmpty(p.border, 20, '#bbf7d0'),
+    },
+    modules: {
+      identity: Boolean(m.identity),
+      palette: Boolean(m.palette),
+      player: Boolean(m.player),
+      schedule: Boolean(m.schedule),
+      carousel: Boolean(m.carousel),
+      ads: Boolean(m.ads),
+      bookings: Boolean(m.bookings),
+      blog: Boolean(m.blog),
+    },
+    activeChannelId: sanitizeId(state.activeChannelId, 'rnc-sertanejo'),
+    availableTimeSlots: validSlots,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeChannelPayload(ch: RadioChannel) {
+  return {
+    name: clipNonEmpty(ch.name, 120, 'Rádio RNC'),
+    shortName: clipNonEmpty(ch.shortName, 60, 'RNC'),
+    genre: clip(ch.genre, 120),
+    currentShow: clip(ch.currentShow, 140),
+    currentTrack: clip(ch.currentTrack, 180),
+    host: clip(ch.host, 100),
+    streamUrl: clip(ch.streamUrl, 600),
+    active: Boolean(ch.active),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeTopButtonPayload(btn: TopHeaderButton) {
+  const variant = ['green-whatsapp', 'live-badge', 'playstore', 'outline'].includes(btn.variant)
+    ? btn.variant
+    : 'outline';
+  return {
+    label: clipNonEmpty(btn.label, 80, 'Botão'),
+    url: clipNonEmpty(btn.url, 600, 'https://radiorncuberaba.com.br'),
+    variant,
+    active: Boolean(btn.active),
+    order: Math.max(0, Math.min(1000, Number(btn.order) || 0)),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeFooterLinkPayload(link: FooterSocialLink) {
+  const platform = ['instagram', 'facebook', 'youtube', 'whatsapp', 'website'].includes(
+    link.platform
+  )
+    ? link.platform
+    : 'website';
+  return {
+    platform,
+    label: clipNonEmpty(link.label, 60, 'Link'),
+    url: clipNonEmpty(link.url, 600, 'https://radiorncuberaba.com.br'),
+    active: Boolean(link.active),
+    order: Math.max(0, Math.min(1000, Number(link.order) || 0)),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeProgramPayload(prog: BroadcastProgram) {
+  return {
+    timeRange: clipNonEmpty(prog.timeRange, 40, '08:00 — 12:00'),
+    title: clipNonEmpty(prog.title, 120, 'Programa RNC'),
+    host: clip(prog.host, 100),
+    days: clip(prog.days, 80),
+    channelId: sanitizeId(prog.channelId, 'rnc-sertanejo'),
+    description: clip(prog.description, 500),
+    active: true,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeHeroSlidePayload(slide: HeroSlide) {
+  const ctaAction = ['play', 'schedule', 'blog', 'ads', 'external'].includes(slide.ctaAction)
+    ? slide.ctaAction
+    : 'play';
+  const payload: Record<string, unknown> = {
+    kicker: clip(slide.kicker, 120),
+    title: clipNonEmpty(slide.title, 180, 'Rádio RNC Uberaba'),
+    subtitle: clip(slide.subtitle, 400),
+    ctaLabel: clip(slide.ctaLabel, 60),
+    ctaAction,
+    imageUrl: clip(slide.imageUrl, 350000),
+    active: Boolean(slide.active),
+    order: Math.max(0, Math.min(1000, Number(slide.order) || 0)),
+    updatedAt: serverTimestamp(),
+  };
+  if (slide.ctaUrl !== undefined) {
+    payload.ctaUrl = clip(slide.ctaUrl, 600);
+  }
+  return payload;
+}
+
+function sanitizeAdBannerPayload(ad: AdBanner) {
+  const placement = ['leaderboard', 'midpage', 'partner_card', 'sidebar'].includes(ad.placement)
+    ? ad.placement
+    : 'partner_card';
+  return {
+    companyName: clipNonEmpty(ad.companyName, 120, 'Anunciante'),
+    segment: clip(ad.segment, 100),
+    headline: clipNonEmpty(ad.headline, 180, 'Oferta Especial'),
+    description: clip(ad.description, 500),
+    placement,
+    imageUrl: clip(ad.imageUrl, 350000),
+    targetUrl: clip(ad.targetUrl, 600),
+    whatsapp: clip(ad.whatsapp, 40),
+    startDate: clip(ad.startDate, 20),
+    endDate: clip(ad.endDate, 20),
+    active: Boolean(ad.active),
+    clicks: Math.max(0, Math.min(100000000, Math.floor(Number(ad.clicks) || 0))),
+    views: Math.max(0, Math.min(100000000, Math.floor(Number(ad.views) || 0))),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeBlogPostPayload(post: BlogPost) {
+  return {
+    title: clipNonEmpty(post.title, 200, 'Notícia RNC'),
+    category: clipNonEmpty(post.category, 60, 'Geral'),
+    author: clipNonEmpty(post.author, 100, 'Redação RNC'),
+    date: clip(post.date, 40),
+    readTime: clip(post.readTime, 40),
+    excerpt: clip(post.excerpt, 500),
+    content: clip(post.content, 20000),
+    imageUrl: clip(post.imageUrl, 350000),
+    featured: Boolean(post.featured),
+    published: Boolean(post.published),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeServicePayload(srv: ScheduleService) {
+  return {
+    name: clipNonEmpty(srv.name, 120, 'Atendimento'),
+    duration: clipNonEmpty(srv.duration, 30, '30 min'),
+    description: clip(srv.description, 400),
+    active: Boolean(srv.active),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeBookingCreatePayload(booking: Booking) {
+  return {
+    clientName: clipNonEmpty(booking.clientName, 120, 'Visitante'),
+    phone: clipNonEmpty(booking.phone, 40, '(34) 00000-0000'),
+    email: clipNonEmpty(booking.email, 160, 'contato@radiorncuberaba.com.br'),
+    company: clip(booking.company, 120),
+    serviceId: sanitizeId(booking.serviceId, 'srv-comercial'),
+    serviceName: clipNonEmpty(booking.serviceName, 120, 'Atendimento'),
+    date: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(booking.date) ? booking.date : '2026-12-04',
+    time: /^[0-9]{2}:[0-9]{2}$/.test(booking.time) ? booking.time : '09:30',
+    notes: clip(booking.notes, 1000),
+    status: 'pendente' as BookingStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function makeSlotId(date: string, time: string): string {
+  return `${date}_${time.replace(':', '-')}`;
+}
+
+function formatFirestoreTimestamp(val: unknown): string {
+  if (val instanceof Timestamp) {
+    const d = val.toDate();
+    return `${d.toISOString().slice(0, 10)} ${d.toTimeString().slice(0, 5)}`;
+  }
+  if (typeof val === 'string') return val;
+  return new Date().toISOString().slice(0, 16).replace('T', ' ');
+}
+
 function loadInitialState(): RadioCMSState {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -87,14 +352,31 @@ function loadInitialState(): RadioCMSState {
 
 export function CMSProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<RadioCMSState>(loadInitialState);
+  const [bookedSlots, setBookedSlots] = useState<PublicBookedSlot[]>([]);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isCloudAdmin, setIsCloudAdmin] = useState(false);
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
+  const stateRef = useRef<RadioCMSState>(state);
+  const isCloudAdminRef = useRef<boolean>(false);
+  const cloudInitializedRef = useRef<boolean>(false);
+  const autoSeededRef = useRef<boolean>(false);
 
   useEffect(() => {
+    stateRef.current = state;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors gracefully
     }
   }, [state]);
+
+  useEffect(() => {
+    isCloudAdminRef.current = isCloudAdmin;
+  }, [isCloudAdmin]);
 
   // Apply dynamic brand color palette (or clean neutral fallback if palette module is disabled)
   useEffect(() => {
@@ -115,214 +397,810 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
     document.title = `${state.settings.name} — ${state.settings.cityState}`;
   }, [state.palette, state.modules.palette, state.settings.name, state.settings.cityState]);
 
-  const toggleModule = useCallback((key: ModuleKey) => {
-    setState((prev) => ({
-      ...prev,
-      modules: {
-        ...prev.modules,
-        [key]: !prev.modules[key],
-      },
-    }));
-  }, []);
+  // 1. Firebase Auth State & Verified Admin Verification
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (!user || !user.emailVerified) {
+        setIsCloudAdmin(false);
+        setAuthReady(true);
+        return;
+      }
 
-  const updateSettings = useCallback((patch: Partial<SiteSettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
-  }, []);
+      if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        setIsCloudAdmin(true);
+        setAuthReady(true);
+        return;
+      }
 
-  const updatePalette = useCallback((palette: ColorPalette) => {
-    setState((prev) => ({ ...prev, palette }));
-  }, []);
-
-  const setActiveChannelId = useCallback((id: string) => {
-    setState((prev) => ({ ...prev, activeChannelId: id }));
-  }, []);
-
-  const updateChannel = useCallback((id: string, patch: Partial<RadioChannel>) => {
-    setState((prev) => ({
-      ...prev,
-      channels: prev.channels.map((ch) => (ch.id === id ? { ...ch, ...patch } : ch)),
-    }));
-  }, []);
-
-  const addChannel = useCallback((channel: Omit<RadioChannel, 'id'>) => {
-    const newCh: RadioChannel = { ...channel, id: generateId('ch') };
-    setState((prev) => ({ ...prev, channels: [...prev.channels, newCh] }));
-  }, []);
-
-  const deleteChannel = useCallback((id: string) => {
-    setState((prev) => {
-      if (prev.channels.length <= 1) return prev;
-      const next = prev.channels.filter((ch) => ch.id !== id);
-      return {
-        ...prev,
-        channels: next,
-        activeChannelId: prev.activeChannelId === id ? next[0].id : prev.activeChannelId,
-      };
+      try {
+        const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+        setIsCloudAdmin(adminDoc.exists());
+      } catch (error) {
+        logFirestoreError(error, OperationType.GET, `admins/${user.uid}`);
+        setIsCloudAdmin(false);
+      } finally {
+        setAuthReady(true);
+      }
     });
+    return () => unsubscribe();
   }, []);
 
-  const addTopButton = useCallback((btn: Omit<TopHeaderButton, 'id' | 'order'>) => {
-    setState((prev) => {
-      const maxOrder = prev.topButtons.reduce((acc, b) => Math.max(acc, b.order), 0);
-      const created: TopHeaderButton = { ...btn, id: generateId('tb'), order: maxOrder + 1 };
-      return { ...prev, topButtons: [...prev.topButtons, created] };
-    });
+  // Helper to push an entire RadioCMSState snapshot into Cloud Firestore
+  const writeFullStateToFirestore = useCallback(async (targetState: RadioCMSState): Promise<boolean> => {
+    if (!isCloudAdminRef.current) return false;
+    setIsSyncingCloud(true);
+    setCloudError(null);
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(targetState));
+
+      for (const ch of targetState.channels) {
+        batch.set(doc(db, 'channels', sanitizeId(ch.id, generateId('ch'))), sanitizeChannelPayload(ch));
+      }
+      for (const btn of targetState.topButtons) {
+        batch.set(doc(db, 'topButtons', sanitizeId(btn.id, generateId('tb'))), sanitizeTopButtonPayload(btn));
+      }
+      for (const link of targetState.footerLinks) {
+        batch.set(doc(db, 'footerLinks', sanitizeId(link.id, generateId('fl'))), sanitizeFooterLinkPayload(link));
+      }
+      for (const prog of targetState.programs) {
+        batch.set(doc(db, 'programs', sanitizeId(prog.id, generateId('prog'))), sanitizeProgramPayload(prog));
+      }
+      for (const slide of targetState.heroSlides) {
+        batch.set(doc(db, 'heroSlides', sanitizeId(slide.id, generateId('slide'))), sanitizeHeroSlidePayload(slide));
+      }
+      for (const ad of targetState.ads) {
+        batch.set(doc(db, 'ads', sanitizeId(ad.id, generateId('ad'))), sanitizeAdBannerPayload(ad));
+      }
+      for (const post of targetState.posts) {
+        batch.set(doc(db, 'posts', sanitizeId(post.id, generateId('post'))), sanitizeBlogPostPayload(post));
+      }
+      for (const srv of targetState.services) {
+        batch.set(doc(db, 'services', sanitizeId(srv.id, generateId('srv'))), sanitizeServicePayload(srv));
+      }
+
+      await batch.commit();
+      cloudInitializedRef.current = true;
+      setCloudConnected(true);
+      return true;
+    } catch (error) {
+      logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
+      setCloudError('Não foi possível salvar os dados na nuvem. Verifique sua conta de administrador.');
+      return false;
+    } finally {
+      setIsSyncingCloud(false);
+    }
   }, []);
 
-  const updateTopButton = useCallback((id: string, patch: Partial<TopHeaderButton>) => {
-    setState((prev) => ({
-      ...prev,
-      topButtons: prev.topButtons.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-    }));
-  }, []);
+  // Auto-seed Firestore once if verified admin signs in and siteConfig/main doesn't exist yet
+  useEffect(() => {
+    if (!authReady || !isCloudAdmin || autoSeededRef.current) return;
+    autoSeededRef.current = true;
 
-  const deleteTopButton = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      topButtons: prev.topButtons.filter((b) => b.id !== id),
-    }));
-  }, []);
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'siteConfig', 'main'));
+        if (!snap.exists()) {
+          await writeFullStateToFirestore(stateRef.current);
+        }
+      } catch (error) {
+        logFirestoreError(error, OperationType.GET, 'siteConfig/main');
+      }
+    })();
+  }, [authReady, isCloudAdmin, writeFullStateToFirestore]);
 
-  const addFooterLink = useCallback((link: Omit<FooterSocialLink, 'id' | 'order'>) => {
-    setState((prev) => {
-      const maxOrder = prev.footerLinks.reduce((acc, l) => Math.max(acc, l.order), 0);
-      const created: FooterSocialLink = { ...link, id: generateId('fl'), order: maxOrder + 1 };
-      return { ...prev, footerLinks: [...prev.footerLinks, created] };
-    });
-  }, []);
+  // 2. Real-time Firestore Subscriptions (Public + Admin)
+  useEffect(() => {
+    if (!authReady) return;
 
-  const updateFooterLink = useCallback((id: string, patch: Partial<FooterSocialLink>) => {
-    setState((prev) => ({
-      ...prev,
-      footerLinks: prev.footerLinks.map((l) => (l.id === id ? { ...l, ...patch } : l)),
-    }));
-  }, []);
+    const unsubscribers: (() => void)[] = [];
 
-  const deleteFooterLink = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      footerLinks: prev.footerLinks.filter((l) => l.id !== id),
-    }));
-  }, []);
+    // siteConfig/main
+    unsubscribers.push(
+      onSnapshot(
+        doc(db, 'siteConfig', 'main'),
+        (snap) => {
+          if (snap.exists()) {
+            cloudInitializedRef.current = true;
+            setCloudConnected(true);
+            const data = snap.data();
+            setState((prev) => ({
+              ...prev,
+              settings: { ...DEFAULT_CMS_STATE.settings, ...(data.settings ?? {}) },
+              palette: { ...DEFAULT_CMS_STATE.palette, ...(data.palette ?? {}) },
+              modules: { ...DEFAULT_CMS_STATE.modules, ...(data.modules ?? {}) },
+              activeChannelId:
+                typeof data.activeChannelId === 'string'
+                  ? data.activeChannelId
+                  : prev.activeChannelId,
+              availableTimeSlots: Array.isArray(data.availableTimeSlots)
+                ? data.availableTimeSlots
+                : prev.availableTimeSlots,
+            }));
+          }
+        },
+        (error) => {
+          logFirestoreError(error, OperationType.GET, 'siteConfig/main');
+        }
+      )
+    );
 
-  const addProgram = useCallback((program: Omit<BroadcastProgram, 'id'>) => {
-    const created: BroadcastProgram = { ...program, id: generateId('prog') };
-    setState((prev) => ({ ...prev, programs: [...prev.programs, created] }));
-  }, []);
+    // Helper for public/admin query-aware collection listeners
+    const subscribeCollection = <T extends { id: string }>(
+      colName: string,
+      apply: (items: T[]) => void,
+      publicFilterField?: 'active' | 'published'
+    ) => {
+      const colRef = collection(db, colName);
+      const q =
+        !isCloudAdmin && publicFilterField
+          ? query(colRef, where(publicFilterField, '==', true))
+          : colRef;
 
-  const updateProgram = useCallback((id: string, patch: Partial<BroadcastProgram>) => {
-    setState((prev) => ({
-      ...prev,
-      programs: prev.programs.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
-  }, []);
-
-  const deleteProgram = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      programs: prev.programs.filter((p) => p.id !== id),
-    }));
-  }, []);
-
-  const addHeroSlide = useCallback((slide: Omit<HeroSlide, 'id' | 'order'>) => {
-    setState((prev) => {
-      const maxOrder = prev.heroSlides.reduce((acc, s) => Math.max(acc, s.order), 0);
-      const newSlide: HeroSlide = {
-        ...slide,
-        id: generateId('slide'),
-        order: maxOrder + 1,
-      };
-      return { ...prev, heroSlides: [...prev.heroSlides, newSlide] };
-    });
-  }, []);
-
-  const updateHeroSlide = useCallback((id: string, patch: Partial<HeroSlide>) => {
-    setState((prev) => ({
-      ...prev,
-      heroSlides: prev.heroSlides.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
-  }, []);
-
-  const deleteHeroSlide = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      heroSlides: prev.heroSlides.filter((s) => s.id !== id),
-    }));
-  }, []);
-
-  const reorderHeroSlide = useCallback((id: string, direction: 'up' | 'down') => {
-    setState((prev) => {
-      const sorted = [...prev.heroSlides].sort((a, b) => a.order - b.order);
-      const index = sorted.findIndex((s) => s.id === id);
-      if (index === -1) return prev;
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= sorted.length) return prev;
-
-      const swapped = [...sorted];
-      const temp = swapped[index];
-      swapped[index] = swapped[targetIndex];
-      swapped[targetIndex] = temp;
-
-      return {
-        ...prev,
-        heroSlides: swapped.map((slide, i) => ({ ...slide, order: i + 1 })),
-      };
-    });
-  }, []);
-
-  const addAdBanner = useCallback((ad: Omit<AdBanner, 'id' | 'clicks' | 'views'>) => {
-    const newAd: AdBanner = {
-      ...ad,
-      id: generateId('ad'),
-      clicks: 0,
-      views: 1,
+      unsubscribers.push(
+        onSnapshot(
+          q,
+          (snapshot) => {
+            if (!cloudInitializedRef.current && snapshot.empty) return;
+            const items = snapshot.docs.map(
+              (d) => ({ ...(d.data() as Record<string, unknown>), id: d.id } as T)
+            );
+            apply(items);
+          },
+          (error) => {
+            logFirestoreError(error, OperationType.LIST, colName);
+          }
+        )
+      );
     };
-    setState((prev) => ({ ...prev, ads: [newAd, ...prev.ads] }));
+
+    subscribeCollection<RadioChannel>(
+      'channels',
+      (items) => {
+        if (items.length > 0 || cloudInitializedRef.current) {
+          setState((prev) => ({
+            ...prev,
+            channels: items.length > 0 ? items : prev.channels,
+          }));
+        }
+      },
+      'active'
+    );
+
+    subscribeCollection<TopHeaderButton>(
+      'topButtons',
+      (items) => {
+        items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        setState((prev) => ({ ...prev, topButtons: items }));
+      },
+      'active'
+    );
+
+    subscribeCollection<FooterSocialLink>(
+      'footerLinks',
+      (items) => {
+        items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        setState((prev) => ({ ...prev, footerLinks: items }));
+      },
+      'active'
+    );
+
+    subscribeCollection<BroadcastProgram>(
+      'programs',
+      (items) => {
+        items.sort((a, b) => (a.timeRange || '').localeCompare(b.timeRange || ''));
+        setState((prev) => ({ ...prev, programs: items }));
+      },
+      'active'
+    );
+
+    subscribeCollection<HeroSlide>(
+      'heroSlides',
+      (items) => {
+        items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        setState((prev) => ({ ...prev, heroSlides: items }));
+      },
+      'active'
+    );
+
+    subscribeCollection<AdBanner>(
+      'ads',
+      (items) => {
+        setState((prev) => ({ ...prev, ads: items }));
+      },
+      'active'
+    );
+
+    subscribeCollection<BlogPost>(
+      'posts',
+      (items) => {
+        setState((prev) => ({ ...prev, posts: items }));
+      },
+      'published'
+    );
+
+    subscribeCollection<ScheduleService>(
+      'services',
+      (items) => {
+        if (items.length > 0 || cloudInitializedRef.current) {
+          setState((prev) => ({ ...prev, services: items }));
+        }
+      },
+      'active'
+    );
+
+    // Public PII-free booked slots
+    const slotsQuery = isCloudAdmin
+      ? collection(db, 'bookedSlots')
+      : query(collection(db, 'bookedSlots'), where('active', '==', true));
+
+    unsubscribers.push(
+      onSnapshot(
+        slotsQuery,
+        (snapshot) => {
+          const slots: PublicBookedSlot[] = snapshot.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              date: String(data.date ?? ''),
+              time: String(data.time ?? ''),
+              bookingId: String(data.bookingId ?? ''),
+              active: Boolean(data.active),
+            };
+          });
+          setBookedSlots(slots);
+        },
+        (error) => {
+          logFirestoreError(error, OperationType.LIST, 'bookedSlots');
+        }
+      )
+    );
+
+    // Private PII bookings: ONLY subscribe when verified admin
+    if (isCloudAdmin) {
+      unsubscribers.push(
+        onSnapshot(
+          collection(db, 'bookings'),
+          (snapshot) => {
+            const items: Booking[] = snapshot.docs.map((d) => {
+              const data = d.data();
+              return {
+                id: d.id,
+                clientName: String(data.clientName ?? ''),
+                phone: String(data.phone ?? ''),
+                email: String(data.email ?? ''),
+                company: String(data.company ?? ''),
+                serviceId: String(data.serviceId ?? ''),
+                serviceName: String(data.serviceName ?? ''),
+                date: String(data.date ?? ''),
+                time: String(data.time ?? ''),
+                notes: String(data.notes ?? ''),
+                status: (data.status as BookingStatus) ?? 'pendente',
+                createdAt: formatFirestoreTimestamp(data.createdAt),
+              };
+            });
+            items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            setState((prev) => ({ ...prev, bookings: items }));
+          },
+          (error) => {
+            logFirestoreError(error, OperationType.LIST, 'bookings');
+          }
+        )
+      );
+    }
+
+    return () => {
+      unsubscribers.forEach((unsub) => unsub());
+    };
+  }, [authReady, isCloudAdmin]);
+
+  // ============================================================================
+  // Cloud Write Helpers (Optimistic Local + Real-time Cloud Persistence)
+  // ============================================================================
+  const persistSiteConfig = useCallback((nextState: RadioCMSState) => {
+    if (!isCloudAdminRef.current) return;
+    setIsSyncingCloud(true);
+    setDoc(doc(db, 'siteConfig', 'main'), sanitizeSiteConfigPayload(nextState))
+      .then(() => {
+        cloudInitializedRef.current = true;
+        setCloudConnected(true);
+        setCloudError(null);
+      })
+      .catch((error) => {
+        logFirestoreError(error, OperationType.WRITE, 'siteConfig/main');
+        setCloudError('Erro ao salvar configurações na nuvem.');
+      })
+      .finally(() => setIsSyncingCloud(false));
   }, []);
 
-  const updateAdBanner = useCallback((id: string, patch: Partial<AdBanner>) => {
-    setState((prev) => ({
-      ...prev,
-      ads: prev.ads.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-    }));
+  const persistDoc = useCallback((colName: string, id: string, payload: Record<string, unknown>) => {
+    if (!isCloudAdminRef.current) return;
+    const safeId = sanitizeId(id, generateId(colName.slice(0, 3)));
+    setIsSyncingCloud(true);
+    setDoc(doc(db, colName, safeId), payload)
+      .then(() => {
+        setCloudConnected(true);
+        setCloudError(null);
+      })
+      .catch((error) => {
+        logFirestoreError(error, OperationType.WRITE, `${colName}/${safeId}`);
+        setCloudError('Erro ao salvar alteração na nuvem.');
+      })
+      .finally(() => setIsSyncingCloud(false));
   }, []);
 
-  const deleteAdBanner = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      ads: prev.ads.filter((a) => a.id !== id),
-    }));
+  const removeDoc = useCallback((colName: string, id: string) => {
+    if (!isCloudAdminRef.current) return;
+    const safeId = sanitizeId(id, id);
+    setIsSyncingCloud(true);
+    deleteDoc(doc(db, colName, safeId))
+      .then(() => setCloudError(null))
+      .catch((error) => {
+        logFirestoreError(error, OperationType.DELETE, `${colName}/${safeId}`);
+        setCloudError('Erro ao excluir item na nuvem.');
+      })
+      .finally(() => setIsSyncingCloud(false));
   }, []);
 
-  const trackAdClick = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      ads: prev.ads.map((a) => (a.id === id ? { ...a, clicks: a.clicks + 1 } : a)),
-    }));
+  // ============================================================================
+  // Auth Actions
+  // ============================================================================
+  const signInWithGoogleAdmin = useCallback(async (): Promise<boolean> => {
+    setCloudError(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const user = result.user;
+      if (!user.emailVerified) {
+        setCloudError('Sua conta Google precisa ter e-mail verificado.');
+        return false;
+      }
+      if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        setIsCloudAdmin(true);
+        return true;
+      }
+      const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+      if (adminDoc.exists()) {
+        setIsCloudAdmin(true);
+        return true;
+      }
+      setCloudError(
+        `A conta ${user.email} não tem permissão de administrador. Entre com ${BOOTSTRAPPED_ADMIN_EMAIL}.`
+      );
+      return false;
+    } catch (error) {
+      console.error('Google Sign-In error:', error);
+      setCloudError('Não foi possível concluir o login com Google.');
+      return false;
+    }
   }, []);
 
-  const addBlogPost = useCallback((post: Omit<BlogPost, 'id'>) => {
-    const newPost: BlogPost = { ...post, id: generateId('post') };
-    setState((prev) => ({ ...prev, posts: [newPost, ...prev.posts] }));
+  const signOutAdmin = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setIsCloudAdmin(false);
+    } catch (error) {
+      console.error('Sign out error:', error);
+    }
   }, []);
 
-  const updateBlogPost = useCallback((id: string, patch: Partial<BlogPost>) => {
-    setState((prev) => ({
-      ...prev,
-      posts: prev.posts.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
-  }, []);
+  const publishCurrentStateToCloud = useCallback(async () => {
+    return writeFullStateToFirestore(stateRef.current);
+  }, [writeFullStateToFirestore]);
 
-  const deleteBlogPost = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      posts: prev.posts.filter((p) => p.id !== id),
-    }));
-  }, []);
+  // ============================================================================
+  // CMS Mutations
+  // ============================================================================
+  const toggleModule = useCallback(
+    (key: ModuleKey) => {
+      setState((prev) => {
+        const next: RadioCMSState = {
+          ...prev,
+          modules: { ...prev.modules, [key]: !prev.modules[key] },
+        };
+        persistSiteConfig(next);
+        return next;
+      });
+    },
+    [persistSiteConfig]
+  );
 
+  const updateSettings = useCallback(
+    (patch: Partial<SiteSettings>) => {
+      setState((prev) => {
+        const next: RadioCMSState = {
+          ...prev,
+          settings: { ...prev.settings, ...patch },
+        };
+        persistSiteConfig(next);
+        return next;
+      });
+    },
+    [persistSiteConfig]
+  );
+
+  const updatePalette = useCallback(
+    (palette: ColorPalette) => {
+      setState((prev) => {
+        const next: RadioCMSState = { ...prev, palette };
+        persistSiteConfig(next);
+        return next;
+      });
+    },
+    [persistSiteConfig]
+  );
+
+  const setActiveChannelId = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const next: RadioCMSState = { ...prev, activeChannelId: id };
+        persistSiteConfig(next);
+        return next;
+      });
+    },
+    [persistSiteConfig]
+  );
+
+  const updateChannel = useCallback(
+    (id: string, patch: Partial<RadioChannel>) => {
+      setState((prev) => {
+        let updatedItem: RadioChannel | null = null;
+        const channels = prev.channels.map((ch) => {
+          if (ch.id === id) {
+            updatedItem = { ...ch, ...patch };
+            return updatedItem;
+          }
+          return ch;
+        });
+        if (updatedItem) {
+          persistDoc('channels', id, sanitizeChannelPayload(updatedItem));
+        }
+        return { ...prev, channels };
+      });
+    },
+    [persistDoc]
+  );
+
+  const addChannel = useCallback(
+    (channel: Omit<RadioChannel, 'id'>) => {
+      const newCh: RadioChannel = { ...channel, id: generateId('ch') };
+      setState((prev) => ({ ...prev, channels: [...prev.channels, newCh] }));
+      persistDoc('channels', newCh.id, sanitizeChannelPayload(newCh));
+    },
+    [persistDoc]
+  );
+
+  const deleteChannel = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        if (prev.channels.length <= 1) return prev;
+        const nextChannels = prev.channels.filter((ch) => ch.id !== id);
+        const nextActiveId =
+          prev.activeChannelId === id ? nextChannels[0].id : prev.activeChannelId;
+        const nextState: RadioCMSState = {
+          ...prev,
+          channels: nextChannels,
+          activeChannelId: nextActiveId,
+        };
+        removeDoc('channels', id);
+        if (nextActiveId !== prev.activeChannelId) {
+          persistSiteConfig(nextState);
+        }
+        return nextState;
+      });
+    },
+    [removeDoc, persistSiteConfig]
+  );
+
+  const addTopButton = useCallback(
+    (btn: Omit<TopHeaderButton, 'id' | 'order'>) => {
+      setState((prev) => {
+        const maxOrder = prev.topButtons.reduce((acc, b) => Math.max(acc, b.order), 0);
+        const created: TopHeaderButton = { ...btn, id: generateId('tb'), order: maxOrder + 1 };
+        persistDoc('topButtons', created.id, sanitizeTopButtonPayload(created));
+        return { ...prev, topButtons: [...prev.topButtons, created] };
+      });
+    },
+    [persistDoc]
+  );
+
+  const updateTopButton = useCallback(
+    (id: string, patch: Partial<TopHeaderButton>) => {
+      setState((prev) => {
+        let updated: TopHeaderButton | null = null;
+        const topButtons = prev.topButtons.map((b) => {
+          if (b.id === id) {
+            updated = { ...b, ...patch };
+            return updated;
+          }
+          return b;
+        });
+        if (updated) {
+          persistDoc('topButtons', id, sanitizeTopButtonPayload(updated));
+        }
+        return { ...prev, topButtons };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteTopButton = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        topButtons: prev.topButtons.filter((b) => b.id !== id),
+      }));
+      removeDoc('topButtons', id);
+    },
+    [removeDoc]
+  );
+
+  const addFooterLink = useCallback(
+    (link: Omit<FooterSocialLink, 'id' | 'order'>) => {
+      setState((prev) => {
+        const maxOrder = prev.footerLinks.reduce((acc, l) => Math.max(acc, l.order), 0);
+        const created: FooterSocialLink = { ...link, id: generateId('fl'), order: maxOrder + 1 };
+        persistDoc('footerLinks', created.id, sanitizeFooterLinkPayload(created));
+        return { ...prev, footerLinks: [...prev.footerLinks, created] };
+      });
+    },
+    [persistDoc]
+  );
+
+  const updateFooterLink = useCallback(
+    (id: string, patch: Partial<FooterSocialLink>) => {
+      setState((prev) => {
+        let updated: FooterSocialLink | null = null;
+        const footerLinks = prev.footerLinks.map((l) => {
+          if (l.id === id) {
+            updated = { ...l, ...patch };
+            return updated;
+          }
+          return l;
+        });
+        if (updated) {
+          persistDoc('footerLinks', id, sanitizeFooterLinkPayload(updated));
+        }
+        return { ...prev, footerLinks };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteFooterLink = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        footerLinks: prev.footerLinks.filter((l) => l.id !== id),
+      }));
+      removeDoc('footerLinks', id);
+    },
+    [removeDoc]
+  );
+
+  const addProgram = useCallback(
+    (program: Omit<BroadcastProgram, 'id'>) => {
+      const created: BroadcastProgram = { ...program, id: generateId('prog') };
+      setState((prev) => ({ ...prev, programs: [...prev.programs, created] }));
+      persistDoc('programs', created.id, sanitizeProgramPayload(created));
+    },
+    [persistDoc]
+  );
+
+  const updateProgram = useCallback(
+    (id: string, patch: Partial<BroadcastProgram>) => {
+      setState((prev) => {
+        let updated: BroadcastProgram | null = null;
+        const programs = prev.programs.map((p) => {
+          if (p.id === id) {
+            updated = { ...p, ...patch };
+            return updated;
+          }
+          return p;
+        });
+        if (updated) {
+          persistDoc('programs', id, sanitizeProgramPayload(updated));
+        }
+        return { ...prev, programs };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteProgram = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        programs: prev.programs.filter((p) => p.id !== id),
+      }));
+      removeDoc('programs', id);
+    },
+    [removeDoc]
+  );
+
+  const addHeroSlide = useCallback(
+    (slide: Omit<HeroSlide, 'id' | 'order'>) => {
+      setState((prev) => {
+        const maxOrder = prev.heroSlides.reduce((acc, s) => Math.max(acc, s.order), 0);
+        const newSlide: HeroSlide = {
+          ...slide,
+          id: generateId('slide'),
+          order: maxOrder + 1,
+        };
+        persistDoc('heroSlides', newSlide.id, sanitizeHeroSlidePayload(newSlide));
+        return { ...prev, heroSlides: [...prev.heroSlides, newSlide] };
+      });
+    },
+    [persistDoc]
+  );
+
+  const updateHeroSlide = useCallback(
+    (id: string, patch: Partial<HeroSlide>) => {
+      setState((prev) => {
+        let updated: HeroSlide | null = null;
+        const heroSlides = prev.heroSlides.map((s) => {
+          if (s.id === id) {
+            updated = { ...s, ...patch };
+            return updated;
+          }
+          return s;
+        });
+        if (updated) {
+          persistDoc('heroSlides', id, sanitizeHeroSlidePayload(updated));
+        }
+        return { ...prev, heroSlides };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteHeroSlide = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        heroSlides: prev.heroSlides.filter((s) => s.id !== id),
+      }));
+      removeDoc('heroSlides', id);
+    },
+    [removeDoc]
+  );
+
+  const reorderHeroSlide = useCallback(
+    (id: string, direction: 'up' | 'down') => {
+      setState((prev) => {
+        const sorted = [...prev.heroSlides].sort((a, b) => a.order - b.order);
+        const index = sorted.findIndex((s) => s.id === id);
+        if (index === -1) return prev;
+        const targetIndex = direction === 'up' ? index - 1 : index + 1;
+        if (targetIndex < 0 || targetIndex >= sorted.length) return prev;
+
+        const swapped = [...sorted];
+        const temp = swapped[index];
+        swapped[index] = swapped[targetIndex];
+        swapped[targetIndex] = temp;
+
+        const reindexed = swapped.map((slide, i) => ({ ...slide, order: i + 1 }));
+        if (isCloudAdminRef.current) {
+          const batch = writeBatch(db);
+          for (const sl of reindexed) {
+            batch.set(doc(db, 'heroSlides', sanitizeId(sl.id, sl.id)), sanitizeHeroSlidePayload(sl));
+          }
+          batch.commit().catch((error) => {
+            logFirestoreError(error, OperationType.WRITE, 'heroSlides');
+          });
+        }
+        return { ...prev, heroSlides: reindexed };
+      });
+    },
+    []
+  );
+
+  const addAdBanner = useCallback(
+    (ad: Omit<AdBanner, 'id' | 'clicks' | 'views'>) => {
+      const newAd: AdBanner = {
+        ...ad,
+        id: generateId('ad'),
+        clicks: 0,
+        views: 1,
+      };
+      setState((prev) => ({ ...prev, ads: [newAd, ...prev.ads] }));
+      persistDoc('ads', newAd.id, sanitizeAdBannerPayload(newAd));
+    },
+    [persistDoc]
+  );
+
+  const updateAdBanner = useCallback(
+    (id: string, patch: Partial<AdBanner>) => {
+      setState((prev) => {
+        let updated: AdBanner | null = null;
+        const ads = prev.ads.map((a) => {
+          if (a.id === id) {
+            updated = { ...a, ...patch };
+            return updated;
+          }
+          return a;
+        });
+        if (updated) {
+          persistDoc('ads', id, sanitizeAdBannerPayload(updated));
+        }
+        return { ...prev, ads };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteAdBanner = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        ads: prev.ads.filter((a) => a.id !== id),
+      }));
+      removeDoc('ads', id);
+    },
+    [removeDoc]
+  );
+
+  const trackAdClick = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        let updated: AdBanner | null = null;
+        const ads = prev.ads.map((a) => {
+          if (a.id === id) {
+            updated = { ...a, clicks: a.clicks + 1 };
+            return updated;
+          }
+          return a;
+        });
+        if (updated && isCloudAdminRef.current) {
+          persistDoc('ads', id, sanitizeAdBannerPayload(updated));
+        }
+        return { ...prev, ads };
+      });
+    },
+    [persistDoc]
+  );
+
+  const addBlogPost = useCallback(
+    (post: Omit<BlogPost, 'id'>) => {
+      const newPost: BlogPost = { ...post, id: generateId('post') };
+      setState((prev) => ({ ...prev, posts: [newPost, ...prev.posts] }));
+      persistDoc('posts', newPost.id, sanitizeBlogPostPayload(newPost));
+    },
+    [persistDoc]
+  );
+
+  const updateBlogPost = useCallback(
+    (id: string, patch: Partial<BlogPost>) => {
+      setState((prev) => {
+        let updated: BlogPost | null = null;
+        const posts = prev.posts.map((p) => {
+          if (p.id === id) {
+            updated = { ...p, ...patch };
+            return updated;
+          }
+          return p;
+        });
+        if (updated) {
+          persistDoc('posts', id, sanitizeBlogPostPayload(updated));
+        }
+        return { ...prev, posts };
+      });
+    },
+    [persistDoc]
+  );
+
+  const deleteBlogPost = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        posts: prev.posts.filter((p) => p.id !== id),
+      }));
+      removeDoc('posts', id);
+    },
+    [removeDoc]
+  );
+
+  // Public + Admin atomic booking creation (bookings + PII-free bookedSlots)
   const addBooking = useCallback(
     (booking: Omit<Booking, 'id' | 'status' | 'createdAt'>): Booking => {
       const now = new Date();
@@ -333,71 +1211,161 @@ export function CMSProvider({ children }: { children: React.ReactNode }) {
         status: 'pendente',
         createdAt,
       };
+      const slotId = makeSlotId(created.date, created.time);
+
       setState((prev) => ({ ...prev, bookings: [created, ...prev.bookings] }));
+      setBookedSlots((prev) => [
+        ...prev,
+        { id: slotId, date: created.date, time: created.time, bookingId: created.id, active: true },
+      ]);
+
+      // Atomic batch write to Firestore (bookings + PII-free bookedSlots)
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'bookings', created.id), sanitizeBookingCreatePayload(created));
+      batch.set(doc(db, 'bookedSlots', slotId), {
+        date: created.date,
+        time: created.time,
+        bookingId: created.id,
+        active: true,
+        createdAt: serverTimestamp(),
+      });
+      batch.commit().catch((error) => {
+        logFirestoreError(error, OperationType.CREATE, `bookings/${created.id}`);
+      });
+
       return created;
     },
     []
   );
 
   const updateBookingStatus = useCallback((id: string, status: BookingStatus) => {
-    setState((prev) => ({
-      ...prev,
-      bookings: prev.bookings.map((b) => (b.id === id ? { ...b, status } : b)),
-    }));
+    setState((prev) => {
+      const target = prev.bookings.find((b) => b.id === id);
+      if (target && isCloudAdminRef.current) {
+        updateDoc(doc(db, 'bookings', sanitizeId(id, id)), {
+          status,
+          updatedAt: serverTimestamp(),
+        }).catch((error) => {
+          logFirestoreError(error, OperationType.UPDATE, `bookings/${id}`);
+        });
+
+        const slotId = makeSlotId(target.date, target.time);
+        updateDoc(doc(db, 'bookedSlots', slotId), {
+          active: status !== 'cancelado',
+        }).catch(() => {
+          // Ignore if legacy local booking had no bookedSlot doc
+        });
+      }
+      return {
+        ...prev,
+        bookings: prev.bookings.map((b) => (b.id === id ? { ...b, status } : b)),
+      };
+    });
   }, []);
 
-  const deleteBooking = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      bookings: prev.bookings.filter((b) => b.id !== id),
-    }));
-  }, []);
+  const deleteBooking = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.bookings.find((b) => b.id === id);
+        if (target && isCloudAdminRef.current) {
+          removeDoc('bookings', id);
+          removeDoc('bookedSlots', makeSlotId(target.date, target.time));
+        }
+        return {
+          ...prev,
+          bookings: prev.bookings.filter((b) => b.id !== id),
+        };
+      });
+    },
+    [removeDoc]
+  );
 
-  const toggleServiceActive = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      services: prev.services.map((s) => (s.id === id ? { ...s, active: !s.active } : s)),
-    }));
-  }, []);
+  const toggleServiceActive = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        let updated: ScheduleService | null = null;
+        const services = prev.services.map((s) => {
+          if (s.id === id) {
+            updated = { ...s, active: !s.active };
+            return updated;
+          }
+          return s;
+        });
+        if (updated) {
+          persistDoc('services', id, sanitizeServicePayload(updated));
+        }
+        return { ...prev, services };
+      });
+    },
+    [persistDoc]
+  );
 
-  const addService = useCallback((service: Omit<ScheduleService, 'id'>) => {
-    const created: ScheduleService = { ...service, id: generateId('srv') };
-    setState((prev) => ({ ...prev, services: [...prev.services, created] }));
-  }, []);
+  const addService = useCallback(
+    (service: Omit<ScheduleService, 'id'>) => {
+      const created: ScheduleService = { ...service, id: generateId('srv') };
+      setState((prev) => ({ ...prev, services: [...prev.services, created] }));
+      persistDoc('services', created.id, sanitizeServicePayload(created));
+    },
+    [persistDoc]
+  );
 
-  const deleteService = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      services: prev.services.filter((s) => s.id !== id),
-    }));
-  }, []);
+  const deleteService = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        services: prev.services.filter((s) => s.id !== id),
+      }));
+      removeDoc('services', id);
+    },
+    [removeDoc]
+  );
 
   const resetToDefaults = useCallback(() => {
     setState(DEFAULT_CMS_STATE);
     localStorage.removeItem(STORAGE_KEY);
-  }, []);
-
-  const importState = useCallback((json: string): boolean => {
-    try {
-      const parsed = JSON.parse(json) as Partial<RadioCMSState>;
-      if (!parsed || typeof parsed !== 'object' || !parsed.settings) return false;
-      setState({
-        ...DEFAULT_CMS_STATE,
-        ...parsed,
-        settings: { ...DEFAULT_CMS_STATE.settings, ...parsed.settings },
-        palette: { ...DEFAULT_CMS_STATE.palette, ...(parsed.palette ?? {}) },
-        modules: { ...DEFAULT_CMS_STATE.modules, ...(parsed.modules ?? {}) },
-      });
-      return true;
-    } catch {
-      return false;
+    if (isCloudAdminRef.current) {
+      void writeFullStateToFirestore(DEFAULT_CMS_STATE);
     }
-  }, []);
+  }, [writeFullStateToFirestore]);
+
+  const importState = useCallback(
+    (json: string): boolean => {
+      try {
+        const parsed = JSON.parse(json) as Partial<RadioCMSState>;
+        if (!parsed || typeof parsed !== 'object' || !parsed.settings) return false;
+        const merged: RadioCMSState = {
+          ...DEFAULT_CMS_STATE,
+          ...parsed,
+          settings: { ...DEFAULT_CMS_STATE.settings, ...parsed.settings },
+          palette: { ...DEFAULT_CMS_STATE.palette, ...(parsed.palette ?? {}) },
+          modules: { ...DEFAULT_CMS_STATE.modules, ...(parsed.modules ?? {}) },
+        };
+        setState(merged);
+        if (isCloudAdminRef.current) {
+          void writeFullStateToFirestore(merged);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [writeFullStateToFirestore]
+  );
 
   return (
     <CMSContext.Provider
       value={{
         state,
+        bookedSlots,
+        authUser,
+        authReady,
+        isCloudAdmin,
+        cloudConnected,
+        isSyncingCloud,
+        cloudError,
+        signInWithGoogleAdmin,
+        signOutAdmin,
+        publishCurrentStateToCloud,
         toggleModule,
         updateSettings,
         updatePalette,

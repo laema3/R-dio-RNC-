@@ -74,7 +74,7 @@ export function HeroCarousel() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Dominant 16:9 Editorial Hero Carousel */}
         <div
-          className="relative w-full aspect-[16/10] sm:aspect-[16/8.2] lg:aspect-[16/7.2] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200"
+          className="relative w-full min-h-[380px] sm:min-h-[440px] aspect-[16/10] sm:aspect-[16/8.2] lg:aspect-[16/7.2] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
         >

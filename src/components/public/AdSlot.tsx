@@ -1,17 +1,20 @@
-import React from 'react';
-import { ArrowUpRight, MessageCircle } from 'lucide-react';
+import React, { useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCMS } from '../../context/CMSContext';
 import { AdBanner, AdPlacement } from '../../types';
 import { SafeImage } from '../SafeImage';
 import { formatWhatsappLink } from '../../utils/helpers';
 
 interface AdSlotProps {
-  placement: AdPlacement;
+  placement: AdPlacement | 'all';
 }
 
 export function AdSlot({ placement }: AdSlotProps) {
   const { state, trackAdClick } = useCMS();
-  const activeAds = state.ads.filter((a) => a.active && a.placement === placement);
+  const activeAds = state.ads.filter(
+    (a) => a.active && (placement === 'all' || a.placement === placement)
+  );
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   if (activeAds.length === 0) return null;
 
@@ -19,216 +22,154 @@ export function AdSlot({ placement }: AdSlotProps) {
     trackAdClick(ad.id);
   };
 
-  if (placement === 'leaderboard') {
-    const ad = activeAds[0];
-    const targetHref = ad.whatsapp
-      ? formatWhatsappLink(ad.whatsapp, `Olá! Vi seu anúncio na ${state.settings.name}.`)
+  const getTargetHref = (ad: AdBanner) =>
+    ad.whatsapp
+      ? formatWhatsappLink(
+          ad.whatsapp,
+          `Olá ${ad.companyName}! Vim pelo site da ${state.settings.name}.`
+        )
       : ad.targetUrl || '#agendamento';
 
-    return (
-      <section aria-label="Espaço publicitário principal" className="py-4 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <a
-            href={targetHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => handleAdClick(ad)}
-            className="group grid grid-cols-1 md:grid-cols-12 items-stretch rounded-xl border border-slate-200 bg-slate-50 overflow-hidden hover:border-slate-300 transition-colors"
-          >
-            <div className="md:col-span-5 lg:col-span-4 aspect-[16/9] md:aspect-auto md:h-full overflow-hidden bg-slate-100">
-              <SafeImage
-                src={ad.imageUrl}
-                alt={ad.companyName}
-                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                fallbackTitle={ad.companyName}
-                fallbackSubtitle={ad.segment}
-              />
-            </div>
-            <div className="md:col-span-7 lg:col-span-8 p-5 sm:p-6 flex flex-col justify-center">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="font-medium text-slate-700">Publicidade</span>
-                <span aria-hidden="true">·</span>
-                <span>{ad.companyName}</span>
-                <span aria-hidden="true">·</span>
-                <span>{ad.segment}</span>
-              </div>
-              <h2 className="font-display font-bold text-lg sm:text-xl text-slate-900 mt-1.5 leading-snug text-balance">
-                {ad.headline}
-              </h2>
-              <p className="text-sm text-slate-600 mt-1.5 line-clamp-2">{ad.description}</p>
-              <div className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--brand-primary)' }}>
-                <span>Falar com o anunciante</span>
-                <ArrowUpRight className="w-4 h-4" />
-              </div>
-            </div>
-          </a>
-        </div>
-      </section>
-    );
-  }
+  const scrollByAmount = (direction: 'left' | 'right') => {
+    if (!scrollContainerRef.current) return;
+    const containerWidth = scrollContainerRef.current.clientWidth;
+    const step = Math.max(320, Math.round(containerWidth * 0.7));
+    scrollContainerRef.current.scrollBy({
+      left: direction === 'left' ? -step : step,
+      behavior: 'smooth',
+    });
+  };
 
-  if (placement === 'midpage') {
-    const ad = activeAds[0];
-    const targetHref = ad.whatsapp
-      ? formatWhatsappLink(ad.whatsapp, `Olá ${ad.companyName}! Vim pelo site da ${state.settings.name}.`)
-      : ad.targetUrl || '#agendamento';
-
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        <div className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-center">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span className="font-medium text-slate-700">Patrocinador Oficial</span>
-            <span aria-hidden="true">·</span>
-            <span>{ad.segment}</span>
-          </div>
-          <h3 className="font-display font-bold text-xl sm:text-2xl text-slate-900 mt-2 text-balance">
-            {ad.companyName}
-          </h3>
-          <p className="font-medium text-slate-800 mt-2">{ad.headline}</p>
-          <p className="text-sm text-slate-600 mt-2 leading-relaxed">{ad.description}</p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <a
-              href={targetHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleAdClick(ad)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <MessageCircle className="w-4 h-4" />
-              Entrar em Contato
-            </a>
-          </div>
-        </div>
-        <div className="lg:col-span-6 aspect-[16/9] lg:aspect-auto lg:h-full bg-slate-100">
-          <SafeImage
-            src={ad.imageUrl}
-            alt={ad.companyName}
-            className="w-full h-full object-cover"
-            fallbackTitle={ad.companyName}
-            fallbackSubtitle={ad.headline}
-          />
-        </div>
-      </div>
-    );
-  }
-
+  // Sidebar slot next to featured blog post: fills its grid column cleanly
   if (placement === 'sidebar') {
     const ad = activeAds[0];
-    const targetHref = ad.whatsapp
-      ? formatWhatsappLink(ad.whatsapp, `Olá ${ad.companyName}! Vi seu destaque na ${state.settings.name}.`)
-      : ad.targetUrl || '#agendamento';
-
     return (
-      <aside className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex flex-col h-full">
-        <div className="aspect-[16/10] bg-slate-100">
-          <SafeImage
-            src={ad.imageUrl}
-            alt={ad.companyName}
-            className="w-full h-full object-cover"
-            fallbackTitle={ad.companyName}
-            fallbackSubtitle={ad.segment}
-          />
+      <a
+        href={getTargetHref(ad)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => handleAdClick(ad)}
+        className="relative flex flex-col justify-end w-full h-full min-h-[280px] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 hover:border-slate-300 transition-colors group"
+      >
+        <SafeImage
+          src={ad.imageUrl}
+          alt={ad.companyName}
+          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          fallbackTitle={ad.companyName}
+          fallbackSubtitle={ad.headline}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
+        <div className="relative z-10 p-6">
+          <p className="text-xs font-medium text-white/80 mb-1.5">
+            {ad.companyName}
+            {ad.segment ? ` · ${ad.segment}` : ''}
+          </p>
+          <h3 className="font-display font-bold text-lg text-white text-balance leading-snug">
+            {ad.headline}
+          </h3>
         </div>
-        <div className="p-5 flex flex-col flex-1 justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span>Publicidade</span>
-              <span aria-hidden="true">·</span>
-              <span>{ad.segment}</span>
-            </div>
-            <h3 className="font-display font-bold text-lg text-slate-900 mt-2">
-              {ad.companyName}
-            </h3>
-            <p className="text-sm font-medium text-slate-800 mt-1.5 leading-snug">
-              {ad.headline}
-            </p>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">{ad.description}</p>
-          </div>
-          <a
-            href={targetHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => handleAdClick(ad)}
-            className="mt-5 inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 transition-opacity"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
-            Saiba Mais
-            <ArrowUpRight className="w-4 h-4" />
-          </a>
-        </div>
-      </aside>
+      </a>
     );
   }
 
-  // Partner cards grid
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      {activeAds.map((ad) => {
-        const initials = ad.companyName
-          .split(' ')
-          .slice(0, 2)
-          .map((w) => w[0])
-          .join('')
-          .toUpperCase();
-        const targetHref = ad.whatsapp
-          ? formatWhatsappLink(ad.whatsapp, `Olá ${ad.companyName}! Vim pelo portal da ${state.settings.name}.`)
-          : ad.targetUrl || '#agendamento';
+  // Single leaderboard banner below hero: aligns edge-to-edge with the max-w-7xl grid
+  if (placement === 'leaderboard' && activeAds.length === 1) {
+    const ad = activeAds[0];
+    return (
+      <a
+        href={getTargetHref(ad)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => handleAdClick(ad)}
+        className="relative block w-full h-44 sm:h-52 md:h-56 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 hover:border-slate-300 transition-colors group"
+      >
+        <SafeImage
+          src={ad.imageUrl}
+          alt={ad.companyName}
+          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+          fallbackTitle={ad.companyName}
+          fallbackSubtitle={ad.headline}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/50 to-slate-950/15" />
+        <div className="absolute inset-0 p-6 sm:p-8 flex flex-col justify-end max-w-2xl">
+          <p className="text-xs font-medium text-white/80 mb-1.5">
+            {ad.companyName}
+            {ad.segment ? ` · ${ad.segment}` : ''}
+          </p>
+          <h3 className="font-display font-bold text-lg sm:text-2xl text-white text-balance leading-snug line-clamp-2">
+            {ad.headline}
+          </h3>
+        </div>
+      </a>
+    );
+  }
 
-        return (
+  // Horizontal carousel for multiple ads (image + title only, aligned with container)
+  const cardWidthClass =
+    activeAds.length === 1
+      ? 'w-full'
+      : activeAds.length === 2
+      ? 'w-[85%] sm:w-[calc((100%-1.25rem)/2)]'
+      : 'w-[82%] sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)]';
+
+  return (
+    <div className="relative w-full">
+      <div
+        ref={scrollContainerRef}
+        className="flex items-stretch gap-5 overflow-x-auto pb-2 snap-x snap-mandatory [-webkit-overflow-scrolling:touch]"
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+      >
+        {activeAds.map((ad) => (
           <a
             key={ad.id}
-            href={targetHref}
+            href={getTargetHref(ad)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => handleAdClick(ad)}
-            className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 hover:border-slate-300 transition-colors"
+            className={`relative shrink-0 ${cardWidthClass} aspect-[16/10] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 hover:border-slate-300 transition-colors snap-start group`}
           >
-            <div>
-              {ad.imageUrl ? (
-                <div className="aspect-[16/9] rounded-lg overflow-hidden mb-4 bg-slate-100 border border-slate-100">
-                  <SafeImage
-                    src={ad.imageUrl}
-                    alt={ad.companyName}
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                    fallbackTitle={ad.companyName}
-                  />
-                </div>
-              ) : (
-                <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-                  <div
-                    className="w-11 h-11 rounded-lg font-display font-bold text-sm flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--brand-surface)',
-                      color: 'var(--brand-primary)',
-                    }}
-                  >
-                    {initials}
-                  </div>
-                  <span className="text-xs text-slate-500">Empresa Parceira</span>
-                </div>
-              )}
+            <SafeImage
+              src={ad.imageUrl}
+              alt={ad.companyName}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              fallbackTitle={ad.companyName}
+              fallbackSubtitle={ad.headline}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
 
-              <p className="text-xs text-slate-500">{ad.segment}</p>
-              <h3 className="font-display font-bold text-lg text-slate-900 mt-1">
+            <div className="absolute bottom-0 inset-x-0 p-5 flex flex-col justify-end">
+              <p className="text-xs font-medium text-white/80 mb-1 truncate">
                 {ad.companyName}
-              </h3>
-              <p className="text-sm font-medium text-slate-800 mt-2 leading-snug">
-                {ad.headline}
               </p>
-              <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">{ad.description}</p>
-            </div>
-
-            <div
-              className="mt-5 pt-4 border-t border-slate-100 inline-flex items-center gap-1.5 text-sm font-semibold"
-              style={{ color: 'var(--brand-primary)' }}
-            >
-              <span>Falar com {ad.companyName.split(' ')[0]}</span>
-              <ArrowUpRight className="w-4 h-4" />
+              <h3 className="font-display font-bold text-base sm:text-lg text-white text-balance leading-snug line-clamp-2">
+                {ad.headline}
+              </h3>
             </div>
           </a>
-        );
-      })}
+        ))}
+      </div>
+
+      {/* Horizontal Carousel Controls */}
+      {activeAds.length > 1 && (
+        <div className="mt-4 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => scrollByAmount('left')}
+            aria-label="Anúncio anterior"
+            className="w-10 h-10 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-slate-950 hover:bg-slate-50 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByAmount('right')}
+            aria-label="Próximo anúncio"
+            className="w-10 h-10 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-slate-950 hover:bg-slate-50 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

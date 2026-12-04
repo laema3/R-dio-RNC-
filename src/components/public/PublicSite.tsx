@@ -34,7 +34,13 @@ export function PublicSite({ onOpenAdmin }: PublicSiteProps) {
         {modules.carousel && <HeroCarousel />}
 
         {/* 2. Top Leaderboard Commercial Banner */}
-        {modules.ads && <AdSlot placement="leaderboard" />}
+        {modules.ads && state.ads.some((a) => a.active && a.placement === 'leaderboard') && (
+          <section className="bg-white pb-10">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <AdSlot placement="leaderboard" />
+            </div>
+          </section>
+        )}
 
         {/* 3. Broadcast Schedule (Grade Musical) */}
         {modules.schedule && <ScheduleProgramSection />}
@@ -80,9 +86,8 @@ export function PublicSite({ onOpenAdmin }: PublicSiteProps) {
                 )}
               </div>
 
-              <div className="mt-8 space-y-8">
-                <AdSlot placement="midpage" />
-                <AdSlot placement="partner_card" />
+              <div className="mt-8">
+                <AdSlot placement="all" />
               </div>
             </div>
           </section>

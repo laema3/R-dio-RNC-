@@ -33,7 +33,17 @@ interface AdminOverviewProps {
 }
 
 export function AdminOverview({ onNavigate }: AdminOverviewProps) {
-  const { state, toggleModule, updateChannel, resetToDefaults, importState } = useCMS();
+  const {
+    state,
+    isCloudAdmin,
+    isSyncingCloud,
+    publishCurrentStateToCloud,
+    signInWithGoogleAdmin,
+    toggleModule,
+    updateChannel,
+    resetToDefaults,
+    importState,
+  } = useCMS();
   const { isPlaying, togglePlay, playChannel, activeChannel } = useAudioPlayer();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -382,15 +392,16 @@ export function AdminOverview({ onNavigate }: AdminOverviewProps) {
         </div>
       </div>
 
-      {/* Backup & Data Maintenance */}
+      {/* Cloud Database Sync & Backup */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h3 className="font-display font-semibold text-sm text-slate-900">
-            Backup e Restauração do Portal
+            Banco de Dados na Nuvem & Backup
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Todas as alterações são salvas automaticamente neste navegador. Exporte uma cópia JSON
-            quando desejar.
+            {isCloudAdmin
+              ? 'Conectado ao Firebase Firestore. Todas as alterações são sincronizadas em tempo real para todos os visitantes e dispositivos.'
+              : 'Conecte sua conta Google no topo do painel para sincronizar todas as alterações na nuvem entre computadores e celulares.'}
           </p>
           {feedback && (
             <p className="text-xs font-medium mt-2" style={{ color: 'var(--brand-primary)' }}>
@@ -399,6 +410,34 @@ export function AdminOverview({ onNavigate }: AdminOverviewProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isCloudAdmin ? (
+            <button
+              type="button"
+              disabled={isSyncingCloud}
+              onClick={async () => {
+                const ok = await publishCurrentStateToCloud();
+                setFeedback(
+                  ok
+                    ? 'Todas as configurações deste computador foram sincronizadas na nuvem.'
+                    : 'Não foi possível sincronizar agora.'
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-90 disabled:opacity-60 cursor-pointer"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {isSyncingCloud ? 'Sincronizando...' : 'Sincronizar na Nuvem'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogleAdmin()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-90 cursor-pointer"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              Conectar Conta Google
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportBackup}

@@ -5,7 +5,7 @@ import { Booking } from '../../types';
 import { formatDateBR, formatWhatsappLink, getUpcomingDates } from '../../utils/helpers';
 
 export function OnlineBookingSection() {
-  const { state, addBooking } = useCMS();
+  const { state, bookedSlots, addBooking } = useCMS();
   const activeServices = state.services.filter((s) => s.active);
   const upcomingDates = useMemo(() => getUpcomingDates(8), []);
 
@@ -23,12 +23,19 @@ export function OnlineBookingSection() {
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
 
   const occupiedTimesForDate = useMemo(() => {
-    return new Set(
-      state.bookings
-        .filter((b) => b.date === selectedDate && b.status !== 'cancelado')
-        .map((b) => b.time)
-    );
-  }, [state.bookings, selectedDate]);
+    const times = new Set<string>();
+    for (const s of bookedSlots) {
+      if (s.date === selectedDate && s.active) {
+        times.add(s.time);
+      }
+    }
+    for (const b of state.bookings) {
+      if (b.date === selectedDate && b.status !== 'cancelado') {
+        times.add(b.time);
+      }
+    }
+    return times;
+  }, [bookedSlots, state.bookings, selectedDate]);
 
   const selectedService =
     activeServices.find((s) => s.id === selectedServiceId) ?? activeServices[0];

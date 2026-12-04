@@ -4,6 +4,7 @@ import { AudioPlayerProvider } from './context/AudioPlayerContext';
 import { PublicSite } from './components/public/PublicSite';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { PersistentPlayerBar } from './components/public/PersistentPlayerBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function RadioAppShell() {
   const { state } = useCMS();
@@ -33,10 +34,12 @@ function RadioAppShell() {
 
 export default function App() {
   return (
-    <CMSProvider>
-      <AudioPlayerProvider>
-        <RadioAppShell />
-      </AudioPlayerProvider>
-    </CMSProvider>
+    <ErrorBoundary>
+      <CMSProvider>
+        <AudioPlayerProvider>
+          <RadioAppShell />
+        </AudioPlayerProvider>
+      </CMSProvider>
+    </ErrorBoundary>
   );
 }
