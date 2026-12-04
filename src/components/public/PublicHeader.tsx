@@ -126,9 +126,9 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
 
   return (
     <header className="sticky top-0 z-40 w-full overflow-x-clip bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="max-w-7xl mx-auto px-2 sm:px-6 py-2 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-4">
         {/* Zone 1: Brand wordmark */}
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 xl:flex-initial">
+        <div className="flex items-center min-w-0 shrink-0">
           <a
             href="#inicio"
             className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded-md min-w-0 max-w-full inline-flex items-center"
@@ -137,9 +137,9 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
           </a>
         </div>
 
-        {/* Zone 2: Configurable Top Action Buttons (Live & WhatsApp only, centered) */}
+        {/* Zone 2: Configurable Top Action Buttons (Live & WhatsApp only, centered with horizontal scroll on mobile) */}
         {activeTopButtons.filter((b) => b.variant !== 'playstore').length > 0 && (
-          <div className="flex items-center justify-center gap-2 shrink-0 overflow-x-auto py-1 px-1 max-w-[48vw] sm:max-w-none no-scrollbar mx-auto">
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2 shrink min-w-0 overflow-x-auto py-1 px-1 no-scrollbar mx-1">
             {activeTopButtons
               .filter((b) => b.variant !== 'playstore')
               .map((btn) => renderTopActionButton(btn))}
@@ -147,7 +147,7 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
         )}
 
         {/* Zone 3: Navigation links (desktop) + Mobile menu drawer toggle */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <nav
             aria-label="Navegação principal"
             className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium text-slate-600 shrink-0"
