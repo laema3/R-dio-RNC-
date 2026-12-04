@@ -137,10 +137,12 @@ export function PublicHeader({ onOpenAdmin }: PublicHeaderProps) {
           </a>
         </div>
 
-        {/* Zone 2: Configurable Top Action Buttons (Visible on mobile & desktop) */}
-        {activeTopButtons.length > 0 && (
-          <div className="flex items-center gap-2 shrink-0 overflow-x-auto py-1 max-w-[52vw] sm:max-w-none no-scrollbar">
-            {activeTopButtons.map((btn) => renderTopActionButton(btn))}
+        {/* Zone 2: Configurable Top Action Buttons (Live & WhatsApp only, centered) */}
+        {activeTopButtons.filter((b) => b.variant !== 'playstore').length > 0 && (
+          <div className="flex items-center justify-center gap-2 shrink-0 overflow-x-auto py-1 px-1 max-w-[48vw] sm:max-w-none no-scrollbar mx-auto">
+            {activeTopButtons
+              .filter((b) => b.variant !== 'playstore')
+              .map((btn) => renderTopActionButton(btn))}
           </div>
         )}
 
